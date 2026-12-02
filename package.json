@@ -157,7 +157,8 @@
     "test:aivis-client": "node --import tsx scripts/test-aivis-client.ts",
     "test:audio-upload-validation": "node --import tsx scripts/test-audio-upload-validation.ts",
     "test:content-language": "node --import tsx scripts/test-content-language.ts",
-    "test:i18n-navigation": "node --import tsx scripts/test-i18n-navigation.ts"
+    "test:i18n-navigation": "node --import tsx scripts/test-i18n-navigation.ts",
+    "test:genre-labels": "node --import tsx scripts/test-genre-labels.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
