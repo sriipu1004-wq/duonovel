@@ -170,7 +170,8 @@
     "test:write-shared": "node --import tsx scripts/test-write-shared.ts",
     "test:content-rating-helpers": "node --import tsx scripts/test-content-rating-helpers.ts",
     "test:txt-import-sections": "node --import tsx scripts/test-txt-import-sections.ts",
-    "test:reading-bookmark-storage": "node --import tsx scripts/test-reading-bookmark-storage.ts"
+    "test:reading-bookmark-storage": "node --import tsx scripts/test-reading-bookmark-storage.ts",
+    "test:public-work-seo-helpers": "node --import tsx scripts/test-public-work-seo-helpers.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
