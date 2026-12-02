@@ -184,7 +184,8 @@
     "test:translation-payload": "node --import tsx scripts/test-translation-payload.ts",
     "test:web-speech-preferences": "node --import tsx scripts/test-web-speech-preferences.ts",
     "test:translation-source-normalizer": "node --import tsx scripts/test-translation-source-normalizer.ts",
-    "test:nemo-auto-generation-config": "node --import tsx scripts/test-nemo-auto-generation-config.ts"
+    "test:nemo-auto-generation-config": "node --import tsx scripts/test-nemo-auto-generation-config.ts",
+    "test:owned-series-settings-record": "node --import tsx scripts/test-owned-series-settings-record.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
