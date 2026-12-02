@@ -168,7 +168,8 @@
     "test:ui-locale-cookie": "node --import tsx scripts/test-ui-locale-cookie.ts",
     "test:i18n-config": "node --import tsx scripts/test-i18n-config.ts",
     "test:write-shared": "node --import tsx scripts/test-write-shared.ts",
-    "test:content-rating-helpers": "node --import tsx scripts/test-content-rating-helpers.ts"
+    "test:content-rating-helpers": "node --import tsx scripts/test-content-rating-helpers.ts",
+    "test:txt-import-sections": "node --import tsx scripts/test-txt-import-sections.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
