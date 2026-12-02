@@ -192,7 +192,8 @@
     "test:reader-mode-selector": "node --import tsx scripts/test-reader-mode-selector.tsx",
     "test:translation-language-select": "node --import tsx scripts/test-translation-language-select.tsx",
     "test:author-profile-lists": "node --import tsx scripts/test-author-profile-lists.tsx",
-    "test:region-blocked-message": "node --import tsx scripts/test-region-blocked-message.ts"
+    "test:region-blocked-message": "node --import tsx scripts/test-region-blocked-message.ts",
+    "test:bilingual-reader-height": "node --import tsx scripts/test-bilingual-reader-height.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
