@@ -174,7 +174,8 @@
     "test:public-work-seo-helpers": "node --import tsx scripts/test-public-work-seo-helpers.ts",
     "test:episode-translation-estimate": "node --import tsx scripts/test-episode-translation-estimate.ts",
     "test:nemo-text-preprocess": "node --import tsx scripts/test-nemo-text-preprocess.ts",
-    "test:language-registry": "node --import tsx scripts/test-language-registry.ts"
+    "test:language-registry": "node --import tsx scripts/test-language-registry.ts",
+    "test:account-signup-metadata": "node --import tsx scripts/test-account-signup-metadata.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
