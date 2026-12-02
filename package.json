@@ -188,7 +188,8 @@
     "test:owned-series-settings-record": "node --import tsx scripts/test-owned-series-settings-record.ts",
     "test:author-profile-shared": "node --import tsx scripts/test-author-profile-shared.tsx",
     "test:effect-preview-segments": "node --import tsx scripts/test-effect-preview-segments.tsx",
-    "test:r18-content-gate": "node --import tsx scripts/test-r18-content-gate.tsx"
+    "test:r18-content-gate": "node --import tsx scripts/test-r18-content-gate.tsx",
+    "test:reader-mode-selector": "node --import tsx scripts/test-reader-mode-selector.tsx"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
