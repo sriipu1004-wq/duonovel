@@ -3,7 +3,8 @@
 リポジトリだけを読んだ記録。本番の DB・Supabase の設定は見ていない。問題の疑いは直さず「要確認」と書く。
 
 - 初回: 2026-11-25、origin/main `937daccc225ad952f5ff5587543f0394258364e6` を対象に全体を見た。
-- 次回から: この記録以降に増えた・変わった `supabase/migrations/` と `src/app/api/**/route.ts` だけを見る（`git diff --stat 937daccc225ad952f5ff5587543f0394258364e6..origin/main -- supabase/migrations src/app/api`）。
+- 2回目: 2026-12-02、`937daccc..b0b67bb4`（origin/main `b0b67bb4ad`、2026-11-27 マージの #251）で増えた・変わった分を見た（下の「4. 2回目の差分」）。
+- 次回から: 前回の基準（今は `b0b67bb4`）以降に増えた・変わった `supabase/migrations/` と `src/app/api/**/route.ts` だけを見る（`git diff --stat <基準>..origin/main -- supabase/migrations src/app/api`）。
 - 読み方の限界:
   - migration に無い変更（ダッシュボードで直接入れた RLS・ポリシー・権限、元からあるテーブル `series`・`episodes`・`users`・`recordings` などの作成）は見えない。本番の状態はこの表と違いうる。
   - 抽出は正規表現の機械集計と目視の組み合わせ。`execute format(...)` で作るポリシー（例: `20261115120000_issue142_google_consent_rls.sql:140` の restrictive ポリシー）は数に入れていない。関数の `grant`/`revoke` は引数の型を見ずに関数名で集計した。
@@ -161,3 +162,33 @@ migration の最後の定義で SECURITY DEFINER のまま残っている関数�
 2. `private_library_word_explanations` を今も使っているか。
 3. 軽い要確認の件が数件ある。公開のリポジトリなので場所は書かず、非公開で扱う。
 - 廃止済みの AI 小説生成のテーブル（`generated_story_*`、`time_fit_*`）が残っている。閉じてはいるので危険ではないが、残すかはオーナー判断。
+
+## 4. 2回目の差分（2026-12-02、`937daccc..b0b67bb4`）
+
+対象は migration 2件と route 7件（うち新規 1件）。読んだのはリポジトリだけで、本番は見ていない。
+
+### migration
+
+| migration | 中身 | 1〜3 の表への影響 | 判定 |
+|---|---|---|---|
+| `20261126120000_kd2_enable_rls_social_tables.sql` | `author_follows`・`author_profile_likes`・`reader_card_likes`・`bgm_library_favorites`・`nemo_generation_queue` の RLS 有効化（`:24-28`）。ポリシーと権限は足さない（コメント `:9-13`） | 1 の表の最後の5行は「migration に RLS 有効化の文が無い」だったが、この migration で文ができた。`bgm_library_favorites` の自分の行だけのポリシー3件は、まだ migration に無い（同じファイル `:12-13` が範囲外と明記） | 問題の疑いなし。要確認のまとめ 1 の「migration と本番の食い違い」は、RLS の有効化については解消。ポリシーの食い違い（`bgm_library_favorites`）は残る |
+| `20261126121000_issue221_guard_series_operator_effect_settings.sql` | `series.effect_settings` の運営用のキー2つ（`publicDomain`・`legacyAttribution`）を、anon・authenticated が足す・変える・消すのを止めるトリガー（関数 `:15-80`、トリガー `:82-86`） | SECURITY DEFINER ではない（`:29-31`）ので 2 の表には足さない。`search_path = ''`（`:18`）。関数の EXECUTE は public・anon・authenticated から revoke（`:95`） | 問題の疑いなし（本番に入っているかは見ていない。ファイルの冒頭 `:1-2` は本番への適用に別の承認が要ると書いている） |
+
+### route
+
+| route | メソッド | 認証 | 所有者・公開範囲 | service role | 判定 |
+|---|---|---|---|---|---|
+| `src/app/api/me/social-targets/route.ts`（新規） | GET | `readViewerSocialTargets`（`:22`）の中の `auth.getUser()`（`src/lib/social/viewerSocialRows.server.ts:37`）。未ログインは 401（`:23-25`） | 利用者はセッションからだけ取り、要求の中の利用者 ID は使わない（`:6-8`、`viewerSocialRows.server.ts:40-47`）。`filter` は決まった種類だけ（`:16`、`src/lib/social/viewerSocialRows.ts:49-51`） | あり（`viewerSocialRows.server.ts:47`。本人の ID で絞る） | 問題の疑いなし。応答は `private, no-store`（`:12`）。1 の表の「ブラウザから直接読む2件」はこの route に置き換わった（コミット `9ced0a3c`） |
+| `src/app/api/pdf-assets/[kind]/[name]/route.ts` | GET | なし（静的ファイル） | `kind` は `src/lib/pdfAssets.ts:2-5` の2つだけ（`Object.hasOwn`、`:11-15`）。`name` は `^[A-Za-z0-9._-]+$` で `.`・`..` を除く（`:7`、`:17-19`） | なし | 問題の疑いなし（`kind` の入力の確かめが足された。コミット `f79d8382`） |
+| `src/app/api/recordings/aivis-generate/route.ts` | POST | `:256` | 公式朗読アカウントだけ（`:268`）。国の確認（`:296`）の後、対象話を `loadRecordingTargetForViewer`（`:306`）で確かめる | あり（`:305`。生成の読み書きも service role になった） | 問題の疑いなし（下の注）。生成の関数の中は細かく見ていない |
+| `src/app/api/recordings/nemo-generate/route.ts` | POST | `:261` | 公式朗読アカウントだけ（`:273`）。国の確認（`:301`）、対象話の確認（`:311`） | あり（`:310`、`:335`） | 同上 |
+| `src/app/api/recordings/human-publish/route.ts` | POST | `:361` | 国の確認（`:432`）、対象話の確認（`:461`）。録音は本人の行だけ（`:512`） | あり（`:461`。前回は「admin なし」） | 問題の疑いなし（下の注。分岐の全部は見ていない） |
+| `src/app/api/recordings/human-upload-finalize/route.ts` | POST | `:76` | 国の確認（`:142`）、対象話の確認（`:155`）、本人の行（`:203`） | あり（`:154`） | 同上 |
+| `src/app/api/recordings/human-upload-session/route.ts` | POST | `:147` | 国の確認（`:169`）、対象話の確認（`:177`）、本人の行（`:204`） | あり（`:176`） | 同上 |
+
+注（録音の route 5件、コミット `3c9072da`、#216・KD-4）：対象の作品・話を、セッションの RLS ではなく service role で読むようになった。国ごとの非公開（RESTRICTIVE のポリシー、`20261116090000_region_restrictions.sql:79`・`:97`・`:115`）が、許された国の読者からも行を隠すため。代わりに `src/lib/recording/recordingTargetAccess.server.ts:48-77` が、select の RLS と同じ条件（作者は全部、ほかは公開の作品の投稿済み・公開の話だけ）を問い合わせとコード（`src/lib/rights/rlsVisibility.ts:69-87`）の両方でかけ、国は各 route の `regionBlockedApiResponse` が先に確かめる。条件は migration の `series_select_public_or_owner`（`20260915190000_security_harden_rls_and_internal_rpcs.sql:24`）と `episodes_public_or_owner_select`（`20260915190000_security_harden_rls_and_internal_rpcs.sql:37`）と読み比べて一致した。本番の RLS がこの migration どおりかは見ていない（未検証）。
+
+### 要確認のまとめ（2026-12-02）
+- 新しい要確認の件は無い。
+- 前回のまとめ 1：RLS の有効化は migration に入った（上）。`bgm_library_favorites` のポリシーが migration に無いことは残る。ブラウザから直接読む2件は、サーバーの route（`/api/me/social-targets`）に置き換わった。
+- 前回のまとめ 2・3 は、この回の差分の範囲外で、変わっていない（3 のうち route の件が今回の変更で解消したかは、非公開の記録と照らして親が確かめる）。
