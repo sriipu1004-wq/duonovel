@@ -4,5 +4,5 @@
 
 ## 共通の続く作業
 - 種類1（コードの読み取りレビュー）: 進行中。記録は `docs/leftover/review-20261203.md`（R-101 から）。
-  - 最後に読んだファイル: `src/app/read/[seriesId]/[episodeNumber]/page.tsx`
+  - 最後に読んだファイル: `src/app/search/SearchPageLegacy.tsx`（130-470行と 770-870行だけ。残りは未読）
   - 次の一歩: Reader・翻訳・Search・Auth/所有権/R18 の境界の、まだ読んでいない `src/lib/` と `src/app/` の主要な経路を続ける。
