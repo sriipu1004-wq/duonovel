@@ -160,7 +160,8 @@
     "test:i18n-navigation": "node --import tsx scripts/test-i18n-navigation.ts",
     "test:genre-labels": "node --import tsx scripts/test-genre-labels.ts",
     "test:tag-labels": "node --import tsx scripts/test-tag-labels.ts",
-    "test:ui-dictionaries-parity": "node --import tsx scripts/test-ui-dictionaries-parity.ts"
+    "test:ui-dictionaries-parity": "node --import tsx scripts/test-ui-dictionaries-parity.ts",
+    "test:robots": "node --import tsx scripts/test-robots.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
