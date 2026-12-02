@@ -179,7 +179,8 @@
     "test:bgm-favorites-order": "node --import tsx scripts/test-bgm-favorites-order.ts",
     "test:detect-book-source-language": "node --import tsx scripts/test-detect-book-source-language.ts",
     "test:nemo-timing": "node --import tsx scripts/test-nemo-timing.ts",
-    "test:human-timing-shared": "node --import tsx scripts/test-human-timing-shared.ts"
+    "test:human-timing-shared": "node --import tsx scripts/test-human-timing-shared.ts",
+    "test:popularity-session-id": "node --import tsx scripts/test-popularity-session-id.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
