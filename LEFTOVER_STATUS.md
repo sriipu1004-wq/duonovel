@@ -23,3 +23,6 @@
   - KD-now・KD-later（Owner addition 2026-11-26）: 残りの項目（KD-4 の残り、KD-5 の実機確認、KD-7、KD-8 の残り13件、KD-12 のテーブル削除）は、どれも直近7日に push のあるブランチ（2026-11-26 の `fix/kd*`）がある。加えて KD-4・KD-7 は権利・国別の非公開、KD-5 は実機、KD-12 は本番の DB に関わる。
   - P9 の中の P6 の項目（Owner addition 2026-11-15 の (3)、Search の全件取得と1000件を超える検索）: 同じ日の Owner reorder で「後ろに回した P6 の残り」にも挙がっており、「尽きたら」の「触らないもの」に当たるかが文面から決められない。親の判断が要るので選ばなかった。
   - P9 の (4) 作品の取り込み、(5) 以前の P9 の一覧: 取り込み・公開・外部への発信を含むので対象外。
+
+## 共通の続く作業（`policies/leftover/02-delivery.md`）
+- 1 読み取りレビュー: `docs/leftover/review-20261203.md`（所見 R-1〜R-5）。1本目はこの回の途中まで。最後に読んだファイル: `src/lib/translation/translationLearningPreference.ts`（読んだ範囲は同じファイルの「読んだが所見なし」）。続きは2本目 `claude/leftover-20261203-x` が受け持つ。
