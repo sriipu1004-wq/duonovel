@@ -181,7 +181,8 @@
     "test:nemo-timing": "node --import tsx scripts/test-nemo-timing.ts",
     "test:human-timing-shared": "node --import tsx scripts/test-human-timing-shared.ts",
     "test:popularity-session-id": "node --import tsx scripts/test-popularity-session-id.ts",
-    "test:translation-payload": "node --import tsx scripts/test-translation-payload.ts"
+    "test:translation-payload": "node --import tsx scripts/test-translation-payload.ts",
+    "test:web-speech-preferences": "node --import tsx scripts/test-web-speech-preferences.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
