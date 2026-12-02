@@ -175,7 +175,8 @@
     "test:episode-translation-estimate": "node --import tsx scripts/test-episode-translation-estimate.ts",
     "test:nemo-text-preprocess": "node --import tsx scripts/test-nemo-text-preprocess.ts",
     "test:language-registry": "node --import tsx scripts/test-language-registry.ts",
-    "test:account-signup-metadata": "node --import tsx scripts/test-account-signup-metadata.ts"
+    "test:account-signup-metadata": "node --import tsx scripts/test-account-signup-metadata.ts",
+    "test:bgm-favorites-order": "node --import tsx scripts/test-bgm-favorites-order.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
