@@ -162,7 +162,8 @@
     "test:tag-labels": "node --import tsx scripts/test-tag-labels.ts",
     "test:ui-dictionaries-parity": "node --import tsx scripts/test-ui-dictionaries-parity.ts",
     "test:robots": "node --import tsx scripts/test-robots.ts",
-    "test:bilingual-scroll": "node --import tsx scripts/test-bilingual-scroll.ts"
+    "test:bilingual-scroll": "node --import tsx scripts/test-bilingual-scroll.ts",
+    "test:translation-learning-preference": "node --import tsx scripts/test-translation-learning-preference.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",
