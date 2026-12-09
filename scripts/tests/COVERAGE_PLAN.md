@@ -86,6 +86,18 @@
 2026-11-25（夕）の再計算で残った15件は、すべて上の「済み」に移した。今残っているのは `supabaseClient`・`supabase/client`・`supabase/proxy` だけ（クライアントを作るだけなので対象外にした）。次の週は main に増えたモジュールを同じ方法で洗い直す。
 
 
+2026-12-02 の洗い直し（`adb72704..b0b67bb4` で main に増えた `src/lib/` のモジュール7件）: すべて、同じ PR で足されたテストが関数を実際に呼んでいる。そのため今週は足す候補なし。
+| モジュール | 動かしているテスト |
+|---|---|
+| `src/lib/pdfAssets.ts` | `scripts/test-pdf-assets-route.ts`（上の「済み」） |
+| `src/lib/rights/rlsVisibility.ts` | `scripts/test-restricted-work-access.ts`（`canViewerSeeSeries`・`canViewerSeeEpisode`・`isRecordingPubliclyVisible` を呼ぶ） |
+| `src/lib/recording/recordingTargetAccess.server.ts` | `scripts/test-restricted-work-access.ts`（service role のクライアントをプロセスの中の偽物に差し替え） |
+| `src/lib/rights/restrictedWorkPublicReads.server.ts` | `scripts/test-restricted-work-access.ts`（同上） |
+| `src/lib/social/viewerSocialRows.ts` | `scripts/test-viewer-social-rows.ts` |
+| `src/lib/social/viewerSocialRows.server.ts` | `scripts/test-viewer-social-rows.ts` |
+| `src/lib/write/ownedSeriesEffectSettings.ts` | `scripts/test-series-effect-settings-operator-keys.ts` |
+次の週も、main に増えたモジュールを同じ方法で洗い直す（基準は `b0b67bb4`）。
+
 ## 後回し（純粋でない）
 なし（2026-11-25 に `audioUploadValidation`・`aivisClient`・`nemoClient` を偽の AudioContext・fetch でテストした）。
 
