@@ -1,0 +1,26 @@
+# Scheduled-episode auto-publish: run the real migration and pg_cron job on a
+# throwaway PostgreSQL 17 container. No hosted Supabase access, no secrets.
+name: Scheduled episode auto-publish (isolated)
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/scheduled-episode-auto-publish.yml"
+      - "supabase/migrations/20261210120000_scheduled_episode_auto_publish.sql"
+      - "scripts/scheduled-episode-auto-publish/**"
+      - "scripts/test-scheduled-episode-auto-publish-contract.mjs"
+      - "src/features/write/writeShared.ts"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pgcron-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Static contract (offline)
+        run: node scripts/test-scheduled-episode-auto-publish-contract.mjs
+      - name: Migration, behaviour, real pg_cron run and rollback
+        run: bash scripts/scheduled-episode-auto-publish/run.sh
