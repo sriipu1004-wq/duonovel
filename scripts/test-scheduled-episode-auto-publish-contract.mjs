@@ -105,6 +105,7 @@ assert.match(upkeep, /'libread-scheduled-episode-run-log-cleanup',\s*'17 3 \* \*
 assert.match(upkeep, /delete from cron\.job_run_details/);
 assert.match(upkeep, /interval '7 days'/);
 assert.match(upkeep, /and jobid in \(/);
+assert.match(upkeep, /and username = current_user/);
 assert.doesNotMatch(upkeep, /\bgrant\b|create policy|alter policy|drop policy|update public\.episodes/);
 assert.match(upkeepRaw, /cron\.unschedule\('libread-scheduled-episode-run-log-cleanup'\)/);
 assert.match(upkeepRaw, /drop index if exists public\.episodes_scheduled_due_idx/);

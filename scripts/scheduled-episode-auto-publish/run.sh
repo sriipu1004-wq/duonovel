@@ -106,6 +106,7 @@ do $$
 declare
   v_cmd text;
   v_pub bigint;
+  v_cleanup bigint;
   v_other bigint;
 begin
   if to_regclass('public.episodes_scheduled_due_idx') is null then
@@ -116,11 +117,14 @@ begin
   end if;
   select command into v_cmd from cron.job where jobname = 'libread-scheduled-episode-run-log-cleanup';
   select jobid into v_pub from cron.job where jobname = 'libread-scheduled-episode-auto-publish';
+  select jobid into v_cleanup from cron.job where jobname = 'libread-scheduled-episode-run-log-cleanup';
   v_other := (select cron.schedule('unrelated-test-job', '0 0 1 1 *', 'select 1'));
   insert into cron.job_run_details (jobid, runid, job_pid, database, username, command, status, return_message, start_time, end_time) values
     (v_pub, 900001, 0, 'postgres', 'postgres', 'x', 'succeeded', 'old', now() - interval '8 days', now() - interval '8 days'),
     (v_pub, 900002, 0, 'postgres', 'postgres', 'x', 'succeeded', 'recent', now() - interval '1 day', now() - interval '1 day'),
-    (v_other, 900003, 0, 'postgres', 'postgres', 'x', 'succeeded', 'other-old', now() - interval '30 days', now() - interval '30 days');
+    (v_other, 900003, 0, 'postgres', 'postgres', 'x', 'succeeded', 'other-old', now() - interval '30 days', now() - interval '30 days'),
+    (v_pub, 900004, 0, 'postgres', 'postgres', 'x', 'running', 'in-flight', now() - interval '1 hour', null),
+    (v_cleanup, 900005, 0, 'postgres', 'postgres', 'x', 'succeeded', 'cleanup-old', now() - interval '8 days', now() - interval '8 days');
   execute v_cmd;
   if exists (select 1 from cron.job_run_details where runid = 900001) then
     raise exception 'cleanup kept an old run of the publish job';
@@ -131,8 +135,14 @@ begin
   if not exists (select 1 from cron.job_run_details where runid = 900003) then
     raise exception 'cleanup deleted another job''s run';
   end if;
+  if not exists (select 1 from cron.job_run_details where runid = 900004) then
+    raise exception 'cleanup deleted an in-flight run';
+  end if;
+  if exists (select 1 from cron.job_run_details where runid = 900005) then
+    raise exception 'cleanup kept its own old run';
+  end if;
   perform cron.unschedule('unrelated-test-job');
-  delete from cron.job_run_details where runid in (900002, 900003);
+  delete from cron.job_run_details where runid in (900002, 900003, 900004);
 end $$;
 SQL
 echo "upkeep index and cleanup job checked"
