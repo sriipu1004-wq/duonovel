@@ -9,7 +9,7 @@ const migrationPath = "supabase/migrations/20261210120000_scheduled_episode_auto
 const raw = readFileSync(migrationPath, "utf8");
 // Strip -- comments so prose cannot satisfy or break a check.
 const sql = raw
-  .split("\n")
+  .split(/\r?\n/)
   .map((line) => line.replace(/--.*$/, ""))
   .join("\n")
   .toLowerCase();
@@ -88,5 +88,25 @@ for (const needle of [
 ]) {
   assert.ok(check.includes(needle), `check.sql lacks: ${needle}`);
 }
+
+// Upkeep migration: partial index + cleanup job scoped to the libread jobs.
+const upkeepRaw = readFileSync(
+  "supabase/migrations/20261210130000_scheduled_episode_auto_publish_upkeep.sql",
+  "utf8"
+);
+const upkeep = upkeepRaw
+  .split(/\r?\n/)
+  .map((line) => line.replace(/--.*$/, ""))
+  .join("\n")
+  .toLowerCase();
+assert.match(upkeep, /create index if not exists episodes_scheduled_due_idx\s+on public\.episodes \(scheduled_for\)\s+where posting_status = 'scheduled'/);
+assert.equal((upkeep.match(/cron\.schedule\(/g) ?? []).length, 1);
+assert.match(upkeep, /'libread-scheduled-episode-run-log-cleanup',\s*'17 3 \* \* \*'/);
+assert.match(upkeep, /delete from cron\.job_run_details/);
+assert.match(upkeep, /interval '7 days'/);
+assert.match(upkeep, /and jobid in \(/);
+assert.doesNotMatch(upkeep, /\bgrant\b|create policy|alter policy|drop policy|update public\.episodes/);
+assert.match(upkeepRaw, /cron\.unschedule\('libread-scheduled-episode-run-log-cleanup'\)/);
+assert.match(upkeepRaw, /drop index if exists public\.episodes_scheduled_due_idx/);
 
 console.log("PASS: scheduled-episode auto-publish source contract");

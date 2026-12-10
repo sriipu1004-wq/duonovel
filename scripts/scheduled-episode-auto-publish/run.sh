@@ -12,6 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 D=scripts/scheduled-episode-auto-publish
 MIGRATION=supabase/migrations/20261210120000_scheduled_episode_auto_publish.sql
+UPKEEP=supabase/migrations/20261210130000_scheduled_episode_auto_publish_upkeep.sql
 name="libread-autopublish-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -40,7 +41,9 @@ done
 psql_ci -q < "$D/fixture.sql"
 psql_ci -q < "$MIGRATION"
 psql_ci -q < "$MIGRATION"
-echo "migration applied twice"
+psql_ci -q < "$UPKEEP"
+psql_ci -q < "$UPKEEP"
+echo "migrations applied twice"
 
 psql_ci -q < "$D/check.sql"
 
@@ -96,14 +99,58 @@ begin
 end $$;
 SQL
 
-# Rollback procedure from the PR body.
+# Upkeep: partial index exists, one cleanup job, and its command deletes only
+# old run details of the libread scheduled-episode jobs.
 psql_ci -q <<'SQL'
+do $$
+declare
+  v_cmd text;
+  v_pub bigint;
+  v_other bigint;
+begin
+  if to_regclass('public.episodes_scheduled_due_idx') is null then
+    raise exception 'partial index missing';
+  end if;
+  if (select count(*) from cron.job where jobname = 'libread-scheduled-episode-run-log-cleanup') <> 1 then
+    raise exception 'expected exactly one cleanup job';
+  end if;
+  select command into v_cmd from cron.job where jobname = 'libread-scheduled-episode-run-log-cleanup';
+  select jobid into v_pub from cron.job where jobname = 'libread-scheduled-episode-auto-publish';
+  v_other := (select cron.schedule('unrelated-test-job', '0 0 1 1 *', 'select 1'));
+  insert into cron.job_run_details (jobid, runid, job_pid, database, username, command, status, return_message, start_time, end_time) values
+    (v_pub, 900001, 0, 'postgres', 'postgres', 'x', 'succeeded', 'old', now() - interval '8 days', now() - interval '8 days'),
+    (v_pub, 900002, 0, 'postgres', 'postgres', 'x', 'succeeded', 'recent', now() - interval '1 day', now() - interval '1 day'),
+    (v_other, 900003, 0, 'postgres', 'postgres', 'x', 'succeeded', 'other-old', now() - interval '30 days', now() - interval '30 days');
+  execute v_cmd;
+  if exists (select 1 from cron.job_run_details where runid = 900001) then
+    raise exception 'cleanup kept an old run of the publish job';
+  end if;
+  if not exists (select 1 from cron.job_run_details where runid = 900002) then
+    raise exception 'cleanup deleted a recent run';
+  end if;
+  if not exists (select 1 from cron.job_run_details where runid = 900003) then
+    raise exception 'cleanup deleted another job''s run';
+  end if;
+  perform cron.unschedule('unrelated-test-job');
+  delete from cron.job_run_details where runid in (900002, 900003);
+end $$;
+SQL
+echo "upkeep index and cleanup job checked"
+
+# Rollback procedure from the PR body (upkeep first, then the publish job).
+psql_ci -q <<'SQL'
+select cron.unschedule('libread-scheduled-episode-run-log-cleanup');
+drop index if exists public.episodes_scheduled_due_idx;
 select cron.unschedule('libread-scheduled-episode-auto-publish');
 drop function if exists libread_internal.release_due_scheduled_episodes(integer);
 do $$
 begin
-  if exists (select 1 from cron.job where jobname = 'libread-scheduled-episode-auto-publish') then
+  if exists (select 1 from cron.job where jobname in
+      ('libread-scheduled-episode-auto-publish', 'libread-scheduled-episode-run-log-cleanup')) then
     raise exception 'job still scheduled after rollback';
+  end if;
+  if to_regclass('public.episodes_scheduled_due_idx') is not null then
+    raise exception 'index still exists after rollback';
   end if;
   if to_regprocedure('libread_internal.release_due_scheduled_episodes(integer)') is not null then
     raise exception 'function still exists after rollback';
