@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/scheduled-episode-auto-publish.yml"
       - "supabase/migrations/20261210120000_scheduled_episode_auto_publish.sql"
+      - "supabase/migrations/20261210130000_scheduled_episode_auto_publish_upkeep.sql"
       - "scripts/scheduled-episode-auto-publish/**"
       - "scripts/test-scheduled-episode-auto-publish-contract.mjs"
       - "src/features/write/writeShared.ts"

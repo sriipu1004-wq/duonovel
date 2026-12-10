@@ -28,7 +28,8 @@ create table public.episodes (
   episode_number integer not null,
   title text not null default '',
   body text not null default '',
-  is_published boolean not null default false,
+  -- Production default is true (checked 2026-12-10); tests set it explicitly.
+  is_published boolean not null default true,
   posting_status text not null default 'draft',
   scheduled_for timestamptz null,
   posted_at timestamptz null,

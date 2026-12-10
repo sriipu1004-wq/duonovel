@@ -166,8 +166,8 @@ end $$;
 insert into public.series (id, author_id, publication_status)
 select pg_temp.sid(n), '20000000-0000-4000-8000-000000000001'::uuid, 'public'
 from generate_series(100, 104) n;
-insert into public.episodes (id, series_id, episode_number, posting_status, scheduled_for)
-select pg_temp.eid(n), pg_temp.sid(n), 1, 'scheduled', now() - interval '1 minute'
+insert into public.episodes (id, series_id, episode_number, posting_status, is_published, scheduled_for)
+select pg_temp.eid(n), pg_temp.sid(n), 1, 'scheduled', false, now() - interval '1 minute'
 from generate_series(100, 104) n;
 do $$
 declare v_count integer;
