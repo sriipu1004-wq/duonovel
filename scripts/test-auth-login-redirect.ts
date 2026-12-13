@@ -35,6 +35,13 @@ function main() {
   assert.equal(normalizeNextPath("//evil.example/path", "/safe"), "/safe");
   assert.equal(normalizeNextPath("/\\evil.example/path", "/safe"), "/safe");
   assert.equal(normalizeNextPath("/\u0000evil", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/.//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/%2e//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/..//evil.example/x", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/a/..//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/./\\evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/%2E%2E//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/record/./create/1"), "/record/create/1");
 
   // The recording consent page redirects to its `next` with the same rule.
   for (const unsafe of [
@@ -43,6 +50,12 @@ function main() {
     "/\\evil.example/path",
     "/\t/evil.example/path",
     "/\u0000evil",
+    "/.//evil.example",
+    "/%2e//evil.example",
+    "/..//evil.example/x",
+    "/a/..//evil.example",
+    "/./\\evil.example",
+    "/%2E%2E//evil.example",
     "evil.example",
     "",
   ]) {
