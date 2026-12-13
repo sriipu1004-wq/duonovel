@@ -110,14 +110,17 @@ grant execute on function t.visible(text), t.visible_series() to anon, authentic
 
 create function t.expect(p_who text, p_role text, p_sub text, p_table text, p_expected text)
 returns void language plpgsql as $$
-declare got text;
+declare got text; uid uuid; own_rows bigint;
 begin
   execute format('set local role %I', p_role);
   perform set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
   if p_table = 'series' then got := t.visible_series(); else got := t.visible(p_table); end if;
+  uid := auth.uid();
+  select count(*) into own_rows from public.users;
   reset role;
   if got is distinct from p_expected then
-    raise exception 'FAIL % %: expected [%] got [%]', p_who, p_table, p_expected, got;
+    raise exception 'FAIL % %: expected [%] got [%] (role %, uid %, users rows visible %)',
+      p_who, p_table, p_expected, got, p_role, uid, own_rows;
   end if;
   raise notice 'ok % % [%]', p_who, p_table, got;
 end $$;
