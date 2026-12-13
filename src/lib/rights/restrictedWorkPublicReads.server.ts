@@ -2,6 +2,7 @@ import "server-only";
 
 import { createAdminPublicReadClient } from "@/lib/supabase/admin";
 import { loadRegionRestrictionMap } from "@/lib/rights/regionRestriction.server";
+import { listR18PublicSeriesIds } from "@/lib/rights/r18WorkPublicReads.server";
 import {
   isEpisodePostedAndPublished,
   isRecordingPubliclyVisible,
@@ -25,6 +26,12 @@ import {
 // (createAdminPublicReadClient). Any failure (restriction list, timeout, query
 // error) returns no supplement, logged, so the catalog read itself never
 // fails because of it: restricted works are then left out, as before #216.
+//
+// R18-GATE (#259): public R18 works are hidden from anon the same way (their
+// series rows too), so the episode and recording supplements below cover them
+// as well (listAnonHiddenPublicSeriesIds). Their series rows come from
+// r18WorkPublicReads.server.ts; viewers still see them only after the
+// per-viewer R18 filter in publicWorks.ts.
 
 type AdminSupabase = ReturnType<typeof createAdminPublicReadClient>;
 type RawRow = Record<string, unknown>;
@@ -61,6 +68,19 @@ export async function listRestrictedSeriesIds(wanted?: Iterable<string> | null):
   return restricted.filter((id) => wantedSet.has(id)).sort();
 }
 
+/**
+ * Public works anon cannot read through RLS: per-country restricted works
+ * (D030) and R18 works (R18-GATE). Each list fails on its own to [] (logged).
+ */
+async function listAnonHiddenPublicSeriesIds(wanted?: Iterable<string> | null): Promise<string[]> {
+  const wantedList = wanted ? Array.from(wanted) : null;
+  const [restricted, r18] = await Promise.all([
+    listRestrictedSeriesIds(wantedList),
+    listR18PublicSeriesIds(wantedList),
+  ]);
+  return Array.from(new Set([...restricted, ...r18])).sort();
+}
+
 async function fetchPublicSeriesIds(admin: AdminSupabase, seriesIds: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (const ids of chunk(seriesIds, ID_CHUNK)) {
@@ -85,7 +105,7 @@ async function readRestrictedPublicEpisodes(
   seriesIds: string[],
   selectClause: string
 ): Promise<RawRow[]> {
-  const restricted = await listRestrictedSeriesIds(seriesIds);
+  const restricted = await listAnonHiddenPublicSeriesIds(seriesIds);
   if (restricted.length === 0) return [];
   const admin = createAdminPublicReadClient();
   const publicSeries = await fetchPublicSeriesIds(admin, restricted);
@@ -131,7 +151,7 @@ async function readRestrictedPublicRecordings(
   selectClause: string,
   options: { humanOnly?: boolean } = {}
 ): Promise<RawRow[]> {
-  const restricted = await listRestrictedSeriesIds(seriesIds);
+  const restricted = await listAnonHiddenPublicSeriesIds(seriesIds);
   if (restricted.length === 0) return [];
   const admin = createAdminPublicReadClient();
   const publicSeries = await fetchPublicSeriesIds(admin, restricted);

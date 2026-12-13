@@ -38,6 +38,7 @@ import {
   fetchRestrictedPublicEpisodes,
   fetchRestrictedPublicRecordings,
 } from "@/lib/rights/restrictedWorkPublicReads.server";
+import { fetchR18PublicSeriesRows } from "@/lib/rights/r18WorkPublicReads.server";
 import { isPublishedHumanRecording } from "@/lib/recording/humanRecordingState";
 import { readPublicDomainMetadata } from "@/lib/publicDomainMetadata";
 import { readLegacyAttribution, resolveOriginalAuthorName } from "@/lib/legacyAttribution";
@@ -205,9 +206,35 @@ async function fetchPublicSeriesRows(): Promise<SeriesRow[]> {
     }
   }
 
+  // R18-GATE (#259): anon RLS hides public R18 works. Read them through the
+  // service role for this shared, viewer-independent list; the per-viewer R18
+  // filter (getCachedPublicBaseWorkCards) still decides who sees them. A
+  // failed supplement returns [] and leaves R18 works out (fail closed).
+  const seenIds = new Set(rows.map((series) => String(series.id ?? "").toLowerCase()));
+  const r18Rows = (await fetchR18PublicSeriesRows(PUBLIC_WORK_SERIES_SELECT)) as unknown as SeriesRow[];
+  let added = false;
+  for (const series of r18Rows) {
+    const id = String(series.id ?? "").toLowerCase();
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+    rows.push(series);
+    added = true;
+  }
+  if (added) rows.sort(compareSeriesCatalogOrder);
+
   return rows.filter(
     (series) => getSeriesPublicationStatus(series) === "public"
   );
+}
+
+/** created_at descending, then id ascending (the anon query's order). */
+function compareSeriesCatalogOrder(a: SeriesRow, b: SeriesRow): number {
+  const aTime = Date.parse(String(a.created_at ?? "")) || 0;
+  const bTime = Date.parse(String(b.created_at ?? "")) || 0;
+  if (aTime !== bTime) return bTime - aTime;
+  const aId = String(a.id ?? "");
+  const bId = String(b.id ?? "");
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
 }
 
 async function fetchEpisodesBySeriesIds(seriesIds: string[]): Promise<Map<string, EpisodeRow[]>> {
@@ -533,9 +560,17 @@ export async function getPublicWorkMetadataCardById(seriesId: string): Promise<P
   if (result.error) {
     throw new Error(`public work metadata lookup failed: ${result.error.message}`);
   }
-  if (!result.data) return null;
+  let seriesData = result.data as unknown;
+  if (!seriesData) {
+    // R18-GATE (#259): anon cannot read a public R18 work. Look it up through
+    // the service role (public R18 rows only); the viewer's R18 preference
+    // below still decides whether it is shown.
+    const [r18Series] = await fetchR18PublicSeriesRows(PUBLIC_WORK_SERIES_SELECT, [seriesId]);
+    seriesData = r18Series ?? null;
+  }
+  if (!seriesData) return null;
 
-  const series = result.data as unknown as SeriesRow;
+  const series = seriesData as unknown as SeriesRow;
   if (getSeriesPublicationStatus(series) !== "public") return null;
   if (!readCanonicalSeriesSourceLanguage(series)) return null;
 
