@@ -192,3 +192,21 @@ migration の最後の定義で SECURITY DEFINER のまま残っている関数�
 - 新しい要確認の件は無い。
 - 前回のまとめ 1：RLS の有効化は migration に入った（上）。`bgm_library_favorites` のポリシーが migration に無いことは残る。ブラウザから直接読む2件は、サーバーの route（`/api/me/social-targets`）に置き換わった。
 - 前回のまとめ 2・3 は、この回の差分の範囲外で、変わっていない（3 のうち route の件が今回の変更で解消したかは、非公開の記録と照らして親が確かめる）。
+
+## 5. 本番のカタログとの照合（2026-12-13、R0-2 #138）
+
+本番の DB を読み取りだけで照合した（SELECT のみ）。1〜4 は migration を読んだ記録で、本番とずれうる。ここは本番の今の状態。
+
+### ブラウザの役割（anon・authenticated）が届くもの
+- SECURITY DEFINER 関数（public・libread_internal、37個）のうち、anon が呼べるのは `public.account_google_consent_satisfied` の1つだけ（2 の表のとおり、RLS の restrictive ポリシーの評価に要る）。authenticated が呼べるのは11個で、その1つと、`auth.uid()` の本人に限る RPC 10個（`abort/append/begin/complete_private_library_import`、`import_private_library_txt`、`list_private_library_sections`、`update_private_library_reading_progress`、`get_credit_balance`、`has_public_episode_translation_unlock`、`is_ai_narration_official_writer`）。残る26個はブラウザの役割から外れている。
+- `public.is_ai_narration_official_writer` は 2 の表に無かった。`supabase/migrations` には無く、`scripts/issue137-private-ai/policy-candidate.sql` で入れたもの。本番の定義は SQL・STABLE・DEFINER・`search_path=''` で、`auth.uid()` の本人が公式朗読の書き手かの真偽だけを返す。問題の疑いなし。
+- ブラウザの役割が呼べる DEFINER 関数は、どれも search_path を固定している（`''` か public）。
+- `libread_internal` スキーマに anon・authenticated の USAGE は無い。
+- public で RLS が無いのは view の `public_episode_work_summaries` だけで、`security_invoker=true`。
+- Security Advisor（2026-12-13）：lint 0028 は上の1件、0029 は上の11件で、どちらも意図したもの。漏えいしたパスワードの WARN は無い（2026-11-14 に有効化済み）。「RLS 有効・ポリシー無し」は全部拒否と同じ扱いで、穴ではない。
+
+### ずれの検査
+`scripts/security/exposure-drift-check.sql` は、上の状態からのずれを1行ずつ返す読み取りだけの SQL。0行ならずれ無し。2026-12-13 に本番で0行だった。許可リストから1件抜くと、その関数が `definer_not_allowlisted` で出ることも確かめた。
+- 検べるもの：許可リストに無い DEFINER 関数をブラウザの役割が呼べる／許可リストの関数に anon の実行権が増えた／ブラウザの役割が呼べる DEFINER 関数の search_path が未固定／公開スキーマの表で RLS が無効／public の view が security_invoker でないのに読める／`libread_internal` に USAGE が付いた。
+- 使い方：migration を本番に適用した後と、棚卸しの回ごとに、Supabase の SQL の読み取りで流す。行が出たら、その対象を確かめ、直すか、この章と 2 の表に足してから許可リストに足す。
+- CI では動かさない（本番の接続が要るため）。使い捨ての DB での A/B/anon の分離は、別の検査 `scripts/issue138-definer-rpc-isolation/check.sql` が受け持つ。
