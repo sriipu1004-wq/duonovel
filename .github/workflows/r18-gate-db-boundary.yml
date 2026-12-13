@@ -1,0 +1,35 @@
+# R18-GATE (a): Data API allow/deny of R18 works with the real migration.
+# Disposable PostgreSQL only.
+name: R18 gate DB boundary
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/r18-gate-db-boundary.yml"
+      - "scripts/r18-gate-db-boundary/**"
+      - "supabase/migrations/20261213120000_r18_gate_db_boundary.sql"
+permissions:
+  contents: read
+jobs:
+  r18-boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: anon / other / author / R18 viewer in a disposable DB
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
+        run: psql -X -v ON_ERROR_STOP=1 -f scripts/r18-gate-db-boundary/check.sql

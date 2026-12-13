@@ -9,7 +9,7 @@ import { join } from "node:path";
 // the region map are replaced in-process; no DB access.
 
 type Row = Record<string, unknown>;
-type Filter = { op: "eq" | "in" | "is"; column: string; value: unknown };
+type Filter = { op: "eq" | "in" | "is" | "or"; column: string; value: unknown };
 type Call = { table: string; select: string; filters: Filter[] };
 
 const db: Record<string, Row[]> = { series: [], episodes: [], recordings: [] };
@@ -17,7 +17,23 @@ const calls: Call[] = [];
 const regionState: { map: Map<string, unknown>; fail: boolean } = { map: new Map(), fail: false };
 const state = { publicReadClients: 0, failTable: null as string | null };
 
+// PostgREST `or` as used by r18WorkPublicReads: "col.eq.v,col.cs.{v}".
+function matchesOr(row: Row, expression: string): boolean {
+  return expression.split(",").some((condition) => {
+    const [column, op, ...rest] = condition.split(".");
+    const operand = rest.join(".");
+    if (op === "eq") return row[column] === operand;
+    if (op === "cs") {
+      const wanted = operand.replace(/^\{|\}$/g, "").split(",").filter(Boolean);
+      const value = row[column];
+      return Array.isArray(value) && wanted.every((item) => value.includes(item));
+    }
+    throw new Error(`unsupported or-op ${op}`);
+  });
+}
+
 function matches(row: Row, filter: Filter): boolean {
+  if (filter.op === "or") return matchesOr(row, filter.value as string);
   const value = row[filter.column];
   if (filter.op === "eq") return value === filter.value;
   if (filter.op === "is") return value === null || value === undefined;
@@ -48,6 +64,10 @@ function builder(table: string) {
     },
     is(column: string, value: null) {
       call.filters.push({ op: "is", column, value });
+      return api;
+    },
+    or(expression: string) {
+      call.filters.push({ op: "or", column: "", value: expression });
       return api;
     },
     order() {
@@ -290,6 +310,95 @@ async function main() {
   assert.deepEqual(await reads.listRestrictedSeriesIds(null), []);
   regionState.fail = false;
 
+  // --- R18-GATE (#259): public R18 works are anon-hidden too --------------
+  const r18 = await import("../src/lib/rights/r18WorkPublicReads.server");
+  const R18_PUBLIC = "cccccccc-0000-4000-8000-000000000001";
+  const R18_WARNING = "cccccccc-0000-4000-8000-000000000002";
+  const R18_PRIVATE = "cccccccc-0000-4000-8000-000000000003";
+  const GENERAL = "cccccccc-0000-4000-8000-000000000004";
+  db.series.push(
+    { id: R18_PUBLIC, author_id: AUTHOR, publication_status: "public", content_rating: "r18", content_warnings: [], created_at: "2026-12-01T00:00:00Z" },
+    { id: R18_WARNING, author_id: AUTHOR, publication_status: "public", content_rating: "general", content_warnings: ["sexual_r18"], created_at: "2026-12-02T00:00:00Z" },
+    { id: R18_PRIVATE, author_id: AUTHOR, publication_status: "private", content_rating: "r18", content_warnings: [], created_at: "2026-12-03T00:00:00Z" },
+    { id: GENERAL, author_id: AUTHOR, publication_status: "public", content_rating: "general", content_warnings: ["violence"], created_at: "2026-12-04T00:00:00Z" },
+  );
+  db.episodes.push(
+    { id: "ep-r18", series_id: R18_PUBLIC, episode_number: 1, posting_status: "posted", is_published: true },
+    { id: "ep-r18-draft", series_id: R18_PUBLIC, episode_number: 2, posting_status: "draft", is_published: false },
+    { id: "ep-r18-private", series_id: R18_PRIVATE, episode_number: 1, posting_status: "posted", is_published: true },
+    { id: "ep-general", series_id: GENERAL, episode_number: 1, posting_status: "posted", is_published: true },
+  );
+  db.recordings.push(
+    { id: "r-r18", series_id: R18_PUBLIC, episode_id: "ep-r18", is_public: true, voice_model_id: null },
+    { id: "r-r18-draft", series_id: R18_PUBLIC, episode_id: "ep-r18-draft", is_public: true, voice_model_id: null },
+    { id: "r-r18-private", series_id: R18_PRIVATE, episode_id: "ep-r18-private", is_public: true, voice_model_id: null },
+    { id: "r-general", series_id: GENERAL, episode_id: "ep-general", is_public: true, voice_model_id: null },
+  );
+
+  assert.deepEqual(await r18.listR18PublicSeriesIds(), [R18_PUBLIC, R18_WARNING].sort(), "public R18 works only (rating or sexual_r18 warning)");
+  assert.deepEqual(await r18.listR18PublicSeriesIds([R18_PUBLIC, R18_PRIVATE, GENERAL, FREE]), [R18_PUBLIC]);
+  assert.deepEqual(await r18.listR18PublicSeriesIds([]), []);
+  const r18Call = calls.filter((c) => c.table === "series").at(-2)!;
+  assert.ok(r18Call.filters.some((f) => f.op === "eq" && f.column === "publication_status" && f.value === "public"));
+  assert.ok(r18Call.filters.some((f) => f.op === "or" && f.value === "content_rating.eq.r18,content_warnings.cs.{sexual_r18}"));
+  // A whole-catalog `wanted` list is one paged read, filtered in memory (no per-chunk .in()).
+  const seriesCallsBefore = calls.filter((c) => c.table === "series").length;
+  const manyIds = Array.from({ length: 550 }, (_, i) => `dddddddd-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  assert.deepEqual(await r18.listR18PublicSeriesIds([...manyIds, R18_WARNING.toUpperCase()]), [R18_WARNING]);
+  const manyCalls = calls.filter((c) => c.table === "series").slice(seriesCallsBefore);
+  assert.equal(manyCalls.length, 1, "one series read for a long wanted list");
+  assert.ok(!manyCalls[0].filters.some((f) => f.op === "in"), "no id chunks in the R18 id list read");
+
+  const r18Rows = await r18.fetchR18PublicSeriesRows("id, title");
+  assert.deepEqual(r18Rows.map((row) => row.id), [R18_PUBLIC, R18_WARNING]);
+  assert.equal(
+    calls.filter((c) => c.table === "series").at(-1)!.select,
+    "id, title, publication_status, content_rating, content_warnings",
+    "re-check columns are always selected"
+  );
+  assert.equal(r18.withRecheckColumns("*"), "*");
+  assert.equal(r18.withRecheckColumns(" id,\n content_rating ,"), "id, content_rating, publication_status, content_warnings");
+  // A row the filter let through but the code re-check rejects is dropped.
+  db.series.push({ id: "cccccccc-0000-4000-8000-000000000005", publication_status: "Public ", content_rating: "r18", content_warnings: [] });
+  assert.deepEqual((await r18.fetchR18PublicSeriesRows("id")).map((row) => row.id), [R18_PUBLIC, R18_WARNING]);
+  db.series.pop();
+
+  assert.deepEqual(
+    (await reads.fetchRestrictedPublicEpisodes([R18_PUBLIC, R18_PRIVATE, GENERAL], "*")).map((e) => e.id),
+    ["ep-r18"],
+    "episode supplement covers public R18 works, posted and published only"
+  );
+  const supplemented = (await reads.fetchRestrictedPublicRecordings(null, "*", { humanOnly: true })).map((r) => r.id).sort();
+  assert.deepEqual(supplemented, ["r-ok", "r-other", "r-r18"], "recording supplement covers R18 works; general works stay on anon");
+
+  state.failTable = "series";
+  assert.deepEqual(await r18.listR18PublicSeriesIds(), [], "R18 list fails closed");
+  assert.deepEqual(await r18.fetchR18PublicSeriesRows("id"), [], "R18 rows fail closed");
+  state.failTable = null;
+  regionState.fail = true;
+  assert.deepEqual(
+    (await reads.fetchRestrictedPublicEpisodes([R18_PUBLIC, RESTRICTED], "*")).map((e) => e.id),
+    ["ep-r18"],
+    "a failed region list does not drop the R18 supplement"
+  );
+  regionState.fail = false;
+  assert.equal(source("src/lib/rights/r18WorkPublicReads.server.ts").includes("createAdminClient()"), false);
+
+  const catalog = source("src/lib/publicWorks.ts");
+  const seriesBlock = catalog.slice(
+    catalog.indexOf("async function fetchPublicSeriesRows("),
+    catalog.indexOf("async function fetchEpisodesBySeriesIds(")
+  );
+  assert.ok(seriesBlock.includes("fetchR18PublicSeriesRows(PUBLIC_WORK_SERIES_SELECT)"), "catalog supplements R18 series");
+  assert.ok(seriesBlock.includes("rows.sort(compareSeriesCatalogOrder)"));
+  const metadataBlock = catalog.slice(catalog.indexOf("export async function getPublicWorkMetadataCardById("));
+  const fallback = metadataBlock.indexOf("fetchR18PublicSeriesRows(PUBLIC_WORK_SERIES_SELECT, [seriesId])");
+  assert.ok(fallback > 0, "single work lookup falls back for R18");
+  assert.ok(
+    metadataBlock.indexOf("getCurrentR18ViewerPreference()") > fallback,
+    "the viewer R18 filter runs after the fallback"
+  );
+
   // --- Country cases for the fixtures (the API answers 451 when blocked; the
   // 451 response itself is covered by test:region-restriction-server) -------
   const region = await import("../src/lib/rights/regionRestriction");
@@ -340,7 +449,7 @@ async function main() {
   assert.ok(block.includes("seenRecordingIds"));
 
   console.log(
-    "PASS: #216 restricted works — RLS-equivalent service-role reads (author/non-author, public/private, posted/draft), region check before every recording API read, anon-first public aggregates"
+    "PASS: #216 restricted works and #259 R18 works — RLS-equivalent service-role reads (author/non-author, public/private, posted/draft), region check before every recording API read, anon-first public aggregates"
   );
 }
 
