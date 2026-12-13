@@ -41,7 +41,13 @@ export function normalizeNextPath(
     if (parsed.origin !== NEXT_PATH_VALIDATION_ORIGIN) {
       return fallback;
     }
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const result = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    // URL parsing collapses dot segments ("/.//host" -> "//host"), so check the
+    // result too: a protocol-relative path would leave the site.
+    if (result.startsWith("//") || result.startsWith("/\\")) {
+      return fallback;
+    }
+    return result;
   } catch {
     return fallback;
   }

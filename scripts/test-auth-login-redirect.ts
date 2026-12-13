@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildCurrentLoginHref } from "../src/lib/auth/loginRedirect";
 import { normalizeNextPath } from "../src/lib/auth/accountSignupConsent";
+import {
+  buildRecordingConsentPath,
+  normalizeRecordingConsentNextPath,
+} from "../src/lib/recording/recordingConsent";
 
 function main() {
   assert.equal(
@@ -31,6 +35,40 @@ function main() {
   assert.equal(normalizeNextPath("//evil.example/path", "/safe"), "/safe");
   assert.equal(normalizeNextPath("/\\evil.example/path", "/safe"), "/safe");
   assert.equal(normalizeNextPath("/\u0000evil", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/.//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/%2e//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/..//evil.example/x", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/a/..//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/./\\evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/%2E%2E//evil.example", "/safe"), "/safe");
+  assert.equal(normalizeNextPath("/record/./create/1"), "/record/create/1");
+
+  // The recording consent page redirects to its `next` with the same rule.
+  for (const unsafe of [
+    "https://evil.example/path",
+    "//evil.example/path",
+    "/\\evil.example/path",
+    "/\t/evil.example/path",
+    "/\u0000evil",
+    "/.//evil.example",
+    "/%2e//evil.example",
+    "/..//evil.example/x",
+    "/a/..//evil.example",
+    "/./\\evil.example",
+    "/%2E%2E//evil.example",
+    "evil.example",
+    "",
+  ]) {
+    assert.equal(normalizeRecordingConsentNextPath(unsafe), "/record", JSON.stringify(unsafe));
+  }
+  assert.equal(normalizeRecordingConsentNextPath(undefined), "/record");
+  assert.equal(normalizeRecordingConsentNextPath(["/record/create/1"]), "/record");
+  assert.equal(normalizeRecordingConsentNextPath(" /record/create/1?ep=2 "), "/record/create/1?ep=2");
+  assert.equal(normalizeRecordingConsentNextPath("/en/record/create/1#top"), "/en/record/create/1#top");
+  assert.equal(
+    buildRecordingConsentPath("//evil.example"),
+    "/record/consent?next=%2Frecord"
+  );
 
   const unlockGate = readFileSync(
     "src/features/playback/PublicTranslationUnlockGate.tsx",
@@ -44,7 +82,7 @@ function main() {
     "translation unlock login href must not diverge between SSR and hydration"
   );
 
-  console.log("PASS: login redirects preserve Reader state and reject unsafe return paths");
+  console.log("PASS: login redirects preserve Reader state and reject unsafe return paths (login and recording consent)");
 }
 
 main();

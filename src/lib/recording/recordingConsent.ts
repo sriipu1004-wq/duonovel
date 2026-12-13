@@ -1,3 +1,5 @@
+import { normalizeNextPath } from "@/lib/auth/accountSignupConsent";
+
 export const RECORDING_GLOBAL_CONSENT_KEY = "recording_studio_global";
 export const RECORDING_GLOBAL_CONSENT_VERSION = "2026-04-16";
 
@@ -22,6 +24,7 @@ export function isAcceptedRecordingConsentVersion(value: unknown): boolean {
 export const RECORDING_CONSENT_HREF = "/record/consent";
 export const RECORDING_TERMS_HREF = "/record/terms";
 
+// Same rule as the login / sign-up `next` (accountSignupConsent.ts).
 export function normalizeRecordingConsentNextPath(
   value: unknown,
   fallback = "/record"
@@ -30,21 +33,7 @@ export function normalizeRecordingConsentNextPath(
     return fallback;
   }
 
-  const trimmed = value.trim();
-
-  if (!trimmed) {
-    return fallback;
-  }
-
-  if (!trimmed.startsWith("/")) {
-    return fallback;
-  }
-
-  if (trimmed.startsWith("//")) {
-    return fallback;
-  }
-
-  return trimmed;
+  return normalizeNextPath(value, fallback);
 }
 
 export function buildRecordingConsentPath(nextPath: string): string {
