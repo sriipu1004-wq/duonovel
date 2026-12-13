@@ -448,6 +448,24 @@ Status: **deferred; do not start** (owner 2026-11-20: the concept is not finishe
 
 Order: after P10 and after the remaining P6 items. Questions to settle when the owner picks it up: which works may be exported (author permission, public-domain provider terms, R18, private/public visibility), the bookshelf's private boundary, the subscription and billing model (separate approval), and the fonts and layout.
 
+## Batch approval record — 2026-12-13
+
+- Owner instruction (verbatim, relayed by the 総合 parent session, 2026-12-13): 「プラン上げて最強だから、今日はすべてのチャットを動かしてまだやってないこと一括承認で動かす。やって」
+- Start confirmation: this session's selection UI, owner button 「一括承認で進める (推奨)」 (2026-12-13).
+- Scope (AI reading of this queue at main `2668805a`; items the owner's hands are not needed for):
+  1. R0-2 [#138](https://github.com/sriipu1004-wq/duonovel/issues/138) audit, tests and code fixes.
+  2. R18-GATE (a): database-enforced R18 boundary migration and Data API deny tests, **PR only**.
+  3. HIGH-1 GI-P1 ([#154](https://github.com/sriipu1004-wq/duonovel/issues/154)): read-only measurement definitions and denominators.
+  4. HIGH-2 GI-P2: ranking integrity verified with source/synthetic evidence; code fixes.
+  5. HIGH-3 GI-P3: monitoring design and observation only (no paid tools, no live Firewall).
+  6. Tidy open Issues #195, #221, #140, #139: close what is already done, fix what is left.
+  7. KD-7: compare the 14 candidate works against first editions (read-only).
+- Out of scope: owner work in P7/P8/P9, the rest of P6, P10, P11, #230 (owner decision).
+- Note: the 2026-11-15 reorder line marks R0-2, HIGH-1..3 and P5 done while the queue table still says QUEUED; items 1 and 3–5 first check what is left and close what is done.
+- Code fixes that change public ranks, privileges or API access in Production (HIGH-2, R0-2) stay open for a separate owner approval.
+- A2 and rule changes named: **none**. No production DB/RLS/migration apply, allow-list change or publication; such PRs stay open.
+- Ends when each of 1–7 is done, left open, or skipped with a reason.
+
 ## Release / claim gates that do NOT change the roadmap order
 
 These are checks to complete before making the corresponding public claim or scaling acquisition.
