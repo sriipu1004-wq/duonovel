@@ -341,6 +341,13 @@ async function main() {
   const r18Call = calls.filter((c) => c.table === "series").at(-2)!;
   assert.ok(r18Call.filters.some((f) => f.op === "eq" && f.column === "publication_status" && f.value === "public"));
   assert.ok(r18Call.filters.some((f) => f.op === "or" && f.value === "content_rating.eq.r18,content_warnings.cs.{sexual_r18}"));
+  // A whole-catalog `wanted` list is one paged read, filtered in memory (no per-chunk .in()).
+  const seriesCallsBefore = calls.filter((c) => c.table === "series").length;
+  const manyIds = Array.from({ length: 550 }, (_, i) => `dddddddd-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  assert.deepEqual(await r18.listR18PublicSeriesIds([...manyIds, R18_WARNING.toUpperCase()]), [R18_WARNING]);
+  const manyCalls = calls.filter((c) => c.table === "series").slice(seriesCallsBefore);
+  assert.equal(manyCalls.length, 1, "one series read for a long wanted list");
+  assert.ok(!manyCalls[0].filters.some((f) => f.op === "in"), "no id chunks in the R18 id list read");
 
   const r18Rows = await r18.fetchR18PublicSeriesRows("id, title");
   assert.deepEqual(r18Rows.map((row) => row.id), [R18_PUBLIC, R18_WARNING]);

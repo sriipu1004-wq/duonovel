@@ -123,8 +123,16 @@ export async function fetchR18PublicSeriesRows(
  */
 export async function listR18PublicSeriesIds(wanted?: Iterable<string> | null): Promise<string[]> {
   try {
-    const rows = await readR18PublicSeriesRows("id", wanted ? Array.from(wanted) : null);
-    return Array.from(new Set(rows.map((row) => lower(row.id)).filter(Boolean))).sort();
+    // One paged read of every public R18 id, then filter in memory (like
+    // listRestrictedSeriesIds), so a long `wanted` list (the whole catalog)
+    // never turns into one sequential request per id chunk.
+    const wantedSet = wanted ? new Set(Array.from(wanted, lower).filter(Boolean)) : null;
+    if (wantedSet && wantedSet.size === 0) return [];
+    const rows = await readR18PublicSeriesRows("id", null);
+    const ids = rows
+      .map((row) => lower(row.id))
+      .filter((id) => id && (!wantedSet || wantedSet.has(id)));
+    return Array.from(new Set(ids)).sort();
   } catch (error) {
     logSupplementFailure("ids", error);
     return [];

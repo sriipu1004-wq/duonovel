@@ -3,7 +3,8 @@
 -- These restrictive SELECT policies make the R18 rule hold for direct Data API
 -- reads by anon / authenticated.
 --
--- Apply only after the app reads public R18 rows with service_role (#259).
+-- Apply only after a production deployment that includes the app change in
+-- this PR (#259, service_role reads of public R18 rows) is READY and smoke-tested.
 -- The public catalog (src/lib/publicWorks.ts) reads series with the anon key
 -- into a shared cache and filters per viewer afterwards. With this migration
 -- applied anon cannot see R18 series, so the app supplements public R18 works
