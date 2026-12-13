@@ -1,8 +1,15 @@
 -- R18-GATE (a): the database enforces the R18 boundary for Data API reads.
 --
--- The app already hides R18 works on the server (admin client + viewer
--- preference). These restrictive SELECT policies make the same rule hold for
--- direct Data API reads by anon / authenticated, as a second layer.
+-- These restrictive SELECT policies make the R18 rule hold for direct Data API
+-- reads by anon / authenticated.
+--
+-- DO NOT APPLY TO PRODUCTION until the app reads R18 rows with service_role.
+-- Today the public catalog (src/lib/publicWorks.ts: fetchPublicSeriesRows,
+-- buildPublicBaseWorkCards, getPublicWorkMetadataCardById, recording counts)
+-- reads series with the anon key and filters per viewer after the cache. With
+-- this migration applied, anon cannot see R18 series, so viewers who enabled
+-- R18 would lose those works from the top page, Search, Ranking and the work
+-- pages. The app-side fix follows restrictedWorkPublicReads.server.ts (#216).
 --
 -- A work is R18 when content_rating = 'r18' or content_warnings has
 -- 'sexual_r18' (same rule as src/lib/contentRating.ts). Its rows are readable
