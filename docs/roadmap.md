@@ -461,6 +461,8 @@ Order: after P10 and after the remaining P6 items. Questions to settle when the 
   6. Tidy open Issues #195, #221, #140, #139: close what is already done, fix what is left.
   7. KD-7: compare the 14 candidate works against first editions (read-only).
 - Out of scope: owner work in P7/P8/P9, the rest of P6, P10, P11, #230 (owner decision).
+- Note: the 2026-11-15 reorder line marks R0-2, HIGH-1..3 and P5 done while the queue table still says QUEUED; items 1 and 3–5 first check what is left and close what is done.
+- Code fixes that change public ranks, privileges or API access in Production (HIGH-2, R0-2) stay open for a separate owner approval.
 - A2 and rule changes named: **none**. No production DB/RLS/migration apply, allow-list change or publication; such PRs stay open.
 - Ends when each of 1–7 is done, left open, or skipped with a reason.
 
