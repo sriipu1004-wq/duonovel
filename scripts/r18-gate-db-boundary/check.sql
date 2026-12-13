@@ -46,7 +46,7 @@ create policy series_select_public_or_owner on public.series for select
   using ((author_id = auth.uid()) or (publication_status = 'public'));
 create policy episodes_public_or_owner_select on public.episodes for select
   using (exists (select 1 from series s where s.id = episodes.series_id and ((s.author_id = auth.uid())
-    or (s.publication_status = 'public' and episodes.posting_status = 'posted' and episodes.is_published = true)))));
+    or (s.publication_status = 'public' and episodes.posting_status = 'posted' and episodes.is_published = true))));
 create policy episodes_select_own_series on public.episodes for select to authenticated
   using (exists (select 1 from series where series.id = episodes.series_id and series.author_id = auth.uid()));
 create policy episodes_region_restricted_select on public.episodes as restrictive for select to authenticated, anon
