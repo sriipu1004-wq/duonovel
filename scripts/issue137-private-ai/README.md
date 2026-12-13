@@ -1,6 +1,6 @@
 # Issue #137 1-2 — AI narration bytes written by the official account's own JWT (NONPRODUCTION)
 
-**Status:** design proof on a disposable local Supabase stack. Not a migration, not wired into the app, not applied to the hosted project.
+**Status:** design proof on a disposable local Supabase stack, then applied to the hosted project by owner approval (2026-11-07, see #137). Not a migration: the hosted function `public.is_ai_narration_official_writer` and its policy are not in `supabase/migrations` yet (tracked in `docs/security-inventory.md` section 5).
 
 ## Idea
 AI narration (Nemo/Aivis) is generated only by the official narration account (`src/lib/auth/officialNarrationAccount.ts`). Instead of uploading audio with the RLS-bypassing service/secret key, the server uploads with **that user's own session JWT**, and a provider-supported **Storage RLS policy** (`policy-candidate.sql`) decides:
