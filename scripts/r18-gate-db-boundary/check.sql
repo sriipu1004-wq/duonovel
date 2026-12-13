@@ -103,9 +103,16 @@ begin
     from public.%I', p_table) into v;
   return v;
 end $$;
-create function t.visible_series() returns text language sql as $$
-  select coalesce(string_agg(case right(id::text, 1) when '1' then 'g' when '2' then 'r'
-    when '3' then 'w' else 'p' end, ',' order by id), '') from public.series $$;
+-- Dynamic SQL on purpose: a LANGUAGE sql body is rewritten once per call site,
+-- with row security of the role at that moment, and would be reused for the
+-- next role in the same transaction.
+create function t.visible_series() returns text language plpgsql as $$
+declare v text;
+begin
+  execute $q$select coalesce(string_agg(case right(id::text, 1) when '1' then 'g' when '2' then 'r'
+    when '3' then 'w' else 'p' end, ',' order by id), '') from public.series$q$ into v;
+  return v;
+end $$;
 grant execute on function t.visible(text), t.visible_series() to anon, authenticated;
 
 create function t.expect(p_who text, p_role text, p_sub text, p_table text, p_expected text)
