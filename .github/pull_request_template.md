@@ -1,7 +1,7 @@
 <!-- Common practice §4 (docs/development-workflow.md §2). Open as Draft only while not ready. -->
 
 ## Where this comes from
-<!-- Issue, roadmap item (docs/roadmap.md table), or owner button with date -->
+<!-- Issue, roadmap item (docs/roadmap.md table), or owner button with date; and the session title that made it -->
 
 ## What changed
 

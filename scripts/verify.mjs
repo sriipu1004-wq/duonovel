@@ -27,6 +27,11 @@ function git(...a) {
 function runOne(name) {
   return new Promise((resolve) => {
     const started = Date.now();
+    // Names come from package.json; refuse anything that is not a plain script name.
+    if (!/^test:[\w.:-]+$/.test(name)) {
+      resolve({ name, code: 1, out: `refused script name: ${name}`, ms: 0 });
+      return;
+    }
     const child = spawn("npm", ["run", "-s", name], { shell: true, env: process.env });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -71,6 +76,9 @@ const SECRET_PATTERNS = [
   ["Google API key", /\bAIza[0-9A-Za-z_-]{35}\b/],
   ["Slack token", /\bxox[abprs]-[A-Za-z0-9-]{10,}/],
   ["Vercel token", /\bvercel_[A-Za-z0-9]{20,}/i],
+  ["Supabase personal token", /\bsbp_[A-Za-z0-9]{30,}/],
+  ["DB URL with password", /\bpostgres(ql)?:\/\/[^:\s/@]+:[^@\s]{6,}@(?!(127\.0\.0\.1|localhost)[:/])/],
+  ["unquoted assigned secret", /\b[A-Z0-9_]*(SECRET|SERVICE_ROLE|PASSWORD|API_KEY|TOKEN)[A-Z0-9_]*=[^\s"'$<{]{16,}/],
   [
     "assigned secret",
     /\b[A-Z0-9_]*(SECRET|SERVICE_ROLE|PASSWORD|API_KEY|TOKEN)[A-Z0-9_]*\s*[:=]\s*["'][^"'\s$<{]{16,}["']/,
@@ -100,27 +108,43 @@ function secretsStep() {
       if (re.test(text)) findings.push({ file, line, label });
     }
   };
-  // Committed + staged + unstaged changes against the merge base.
-  const diff = git("diff", "--unified=0", "--no-color", "--no-ext-diff", base);
-  let file = null;
-  let lineNo = 0;
-  for (const raw of diff.split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      file = raw.slice(4).replace(/^b\//, "");
-    } else if (raw.startsWith("@@")) {
-      lineNo = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
-    } else if (raw.startsWith("+") && file) {
-      scanLine(file, lineNo++, raw.slice(1));
+  // Working tree vs the merge base, and the index vs the merge base (a secret
+  // that was staged and then removed only from the working tree still counts).
+  const scanDiff = (diff) => {
+    let file = null;
+    let lineNo = 0;
+    let prev = "";
+    for (const raw of diff.split("\n")) {
+      // A file header is "+++ " right after "--- "; an added line starting
+      // with "++" also looks like "+++ ", so only trust the pair.
+      if (raw.startsWith("+++ ") && prev.startsWith("--- ")) {
+        file = raw.slice(4).replace(/^b\//, "");
+      } else if (raw.startsWith("@@")) {
+        lineNo = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
+      } else if (raw.startsWith("+") && file) {
+        scanLine(file, lineNo++, raw.slice(1));
+      }
+      prev = raw;
     }
-  }
+  };
+  const diffArgs = ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff"];
+  scanDiff(git(...diffArgs, base));
+  scanDiff(git(...diffArgs, "--cached", base));
   // New files git does not know about yet (ignored files such as .env* are skipped).
-  for (const f of git("ls-files", "--others", "--exclude-standard").split("\n").filter(Boolean)) {
+  for (const f of git("ls-files", "-z", "--others", "--exclude-standard").split("\0").filter(Boolean)) {
     if (!existsSync(f)) continue;
     const text = readFileSync(f, "utf8");
     if (text.includes("\0")) continue;
     text.split("\n").forEach((t, i) => scanLine(f, i + 1, t));
   }
-  return { base, findings };
+  const seen = new Set();
+  const unique = findings.filter((f) => {
+    const k = `${f.file}:${f.line}:${f.label}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return { base, findings: unique };
 }
 
 const head = git("rev-parse", "--short", "HEAD").trim();

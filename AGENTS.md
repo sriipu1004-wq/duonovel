@@ -38,6 +38,7 @@ Production: `https://www.syosetu-libread.com`
 ## Operating model
 
 - One Claude Code parent session (`【LIB read｜親】`) is the user-facing operator and normal implementer; child sessions and subagents work inside its scope and report to it. **S1** Reader/translation/Search, **S2** Auth/ownership/R18/data, **S3** Public Domain/source/rights and **S4** infrastructure/performance/release are internal scope labels and checklists.
+- An unmerged PR (Draft or Ready) is not accepted implementation; no deploy without applicable approval.
 - Work is **strictly serial**: one user-authorized Issue/phase at a time; no competing writers, automatic next-Issue selection or independent permission to reorder `docs/roadmap.md`. Keep checkpoints and exact HEAD in GitHub.
 - Self-review is not independent review. For relevant rights, private/public visibility, R18, Auth/RLS, ownership, AI/Human entitlements, payment/credits, destructive Production data, sensitive SEO or security changes, demand a truly separate reviewer session/person using the fixed PR HEAD. If one cannot be reached, leave REVIEW_PENDING. CI PASS/Preview READY never substitutes for it.
 - Normal release: latest main → isolated branch → source/test/build and `npm run verify` → PR (Draft only while not ready, then Ready) → matching-head Preview → applicable separate audit → user inspection and **explicit merge approval** → merge → Production SHA/READY and smoke. Production DB/Storage/rights/Auth/RLS/ads/Cron/publication writes need distinct scope-specific approvals. No change to main directly.
