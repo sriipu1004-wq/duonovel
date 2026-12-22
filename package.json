@@ -7,6 +7,8 @@
     "build": "node --max-old-space-size=12288 ./node_modules/next/dist/bin/next build",
     "start": "node --max-old-space-size=12288 ./node_modules/next/dist/bin/next start",
     "lint": "eslint",
+    "verify": "node scripts/verify.mjs",
+    "work-order:sync": "node scripts/work-order-sync.mjs",
     "test:library-import": "node --import tsx scripts/test-private-library-import.ts",
     "test:bilingual-reading": "node --import tsx scripts/test-bilingual-reading.tsx",
     "test:reader-mode-unification": "node --import tsx scripts/test-reader-mode-unification.ts",

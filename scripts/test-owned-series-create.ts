@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync as readFileSyncRaw } from "node:fs";
+// Normalise CRLF (Windows checkouts with autocrlf) so source-text checks match.
+const readFileSync = (path: string, encoding: "utf8") => readFileSyncRaw(path, encoding).replace(/\r\n/g, "\n");
 import { isOwnedSeriesWorkspacePayload } from "../src/lib/write/ownedSeriesPayload";
 import { validateOwnedSeriesCreationPayload } from "../src/lib/write/ownedSeriesCreatePayload";
 

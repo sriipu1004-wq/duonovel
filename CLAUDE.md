@@ -2,9 +2,7 @@
 
 @AGENTS.md
 
-## Project authority
-
-Before development work, follow current `PROJECT_MASTER.md`, `docs/roadmap.md`, `docs/development-workflow.md`, active Issue and latest remote main/PR/CI/Preview evidence. Keep one authorized work phase at a time. Develop on an isolated branch and Draft PR; do not merge, deploy, change production data, rights, R18, auth or payment boundaries without applicable approval and independent review. An unmerged Draft is not accepted implementation.
+Project authority, first actions and gates are in AGENTS.md (above). This file adds only what is specific to Claude Code. The one local check is `npm run verify`; the range the owner has handed over now is in `docs/work-order.md`.
 
 ## Shared operator policy (private; external repository)
 
