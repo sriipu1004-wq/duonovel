@@ -24,24 +24,25 @@ This governs **task selection and execution sequence**, never permissions, scien
 **Priority rule:** Current explicit owner direction and live canonical roadmap/master control project-specific ordering. This gate implements that order; it does not autonomously reprioritize or silently edit existing decisions.
 
 
-**CONTROL-R4 (2026-10-21): single ChatGPT operator window, S1–S4 specialist RESPONSIBILITIES, not mandatory physical child chats.** The user approved this operating model on 2026-10-21; GitHub governance is being reconciled in Draft PR #147. This file is a recovery entrypoint, not a self-updating status dashboard.
+**CONTROL-R4 (2026-10-21, now run in Claude Code per D025): one writer session, S1–S4 specialist RESPONSIBILITIES, not mandatory physical child chats.** The user approved this operating model on 2026-10-21; the ChatGPT-era wording is mapped to Claude Code in `docs/development-workflow.md` ("Claude Code mapping"). This file is a recovery entrypoint, not a self-updating status dashboard.
 
 Repository: `sriipu1004-wq/duonovel`
 Production: `https://www.syosetu-libread.com`
 
 ## Required first actions
 
-1. Read `PROJECT_MASTER.md`, `docs/project-state.md`, `docs/roadmap.md`, `docs/decisions.md`, `docs/development-workflow.md`, and `docs/chat-operations.md`.
+1. Read `PROJECT_MASTER.md`, `docs/project-state.md`, `docs/roadmap.md` (the common-form table at the top is the current order), `docs/work-order.md` (the range the owner handed over now), `docs/decisions.md`, `docs/development-workflow.md`, and `docs/chat-operations.md`.
 2. Independently fetch current main, **ALL** Open PRs and their HEAD/draft/CI states, Vercel Production SHA/READY, and relevant Supabase state. Resolve contradictions between dated documents, past chats and actual GitHub/Production evidence. Don't call a cached SHA current.
 3. Read the active Issue/PR checkpoint; verify precise phase, authorized work, outstanding reviewers, Preview, data permissions, approvals and stop gate. An Issue alone never starts work.
 
 ## Operating model
 
-- A single ordinary ChatGPT conversation is the user-facing operator and normal implementer. **S1** Reader/translation/Search, **S2** Auth/ownership/R18/data, **S3** Public Domain/source/rights and **S4** infrastructure/performance/release are internal scope labels and checklists.
+- One Claude Code parent session (`【LIB read｜親】`) is the user-facing operator and normal implementer; child sessions and subagents work inside its scope and report to it. **S1** Reader/translation/Search, **S2** Auth/ownership/R18/data, **S3** Public Domain/source/rights and **S4** infrastructure/performance/release are internal scope labels and checklists.
 - Work is **strictly serial**: one user-authorized Issue/phase at a time; no competing writers, automatic next-Issue selection or independent permission to reorder `docs/roadmap.md`. Keep checkpoints and exact HEAD in GitHub.
 - Self-review is not independent review. For relevant rights, private/public visibility, R18, Auth/RLS, ownership, AI/Human entitlements, payment/credits, destructive Production data, sensitive SEO or security changes, demand a truly separate reviewer session/person using the fixed PR HEAD. If one cannot be reached, leave REVIEW_PENDING. CI PASS/Preview READY never substitutes for it.
-- Normal release: latest main → isolated branch → source/test/build → Draft PR → matching-head Preview → applicable separate audit → user inspection and **explicit merge approval** → merge → Production SHA/READY and smoke. Production DB/Storage/rights/Auth/RLS/ads/Cron/publication writes need distinct scope-specific approvals. No change to main directly.
+- Normal release: latest main → isolated branch → source/test/build and `npm run verify` → PR (Draft only while not ready, then Ready) → matching-head Preview → applicable separate audit → user inspection and **explicit merge approval** → merge → Production SHA/READY and smoke. Production DB/Storage/rights/Auth/RLS/ads/Cron/publication writes need distinct scope-specific approvals. No change to main directly.
 - Default tools: direct GitHub, Vercel, Supabase (read-only unless authorized). Do not default to Codex, Work, ongoing agents or paid external infrastructure. Treat unavailable local build/authenticated E2E as **unverified**, never as PASS.
+- One local check: `npm run verify` runs every `test:*` script and scans the branch diff for secret-shaped strings; record its result with the commit SHA in the PR. `npm run lint` and `npm run build` stay separate. CI is an extra layer on top, not a replacement; new CI workflows need an owner button (A2).
 - Restart at chat context cap: `PROJECT_MASTER.md` + all canonical files + **live** GitHub/Production/PR evidence; require checkpoint of work phase, scope, base/branch/HEAD, CI/Preview, review, explicit approvals and blockers. Missing approval evidence => STOP/reconfirm. GitHub does not recover uncommitted chat-only work.
 
 ## Product invariants

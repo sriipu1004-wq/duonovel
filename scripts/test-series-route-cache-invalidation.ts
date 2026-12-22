@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync as readFileSyncRaw } from "node:fs";
+// Normalise CRLF (Windows checkouts with autocrlf) so source-text checks match.
+const readFileSync = (path: string, encoding: "utf8") => readFileSyncRaw(path, encoding).replace(/\r\n/g, "\n");
 
 const sourceRoute = readFileSync(
   "src/app/api/series/[seriesId]/source-language/route.ts", "utf8"

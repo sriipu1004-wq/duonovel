@@ -1,6 +1,6 @@
 # LIB read — Ordered Roadmap
 
-Last updated: **2026-11-07** (status snapshot only; priority order unchanged)
+Last updated: **2026-12-23** (common-form table added; priority order unchanged)
 Product-state baseline: `63f340168da1725f9c147a8dba05ecc88898b532`
 
 This file is the canonical ordered backlog for the next workstreams. It exists specifically so parent-chat replacement or context compression does not reorder the planned site work.
@@ -8,6 +8,28 @@ This file is the canonical ordered backlog for the next workstreams. It exists s
 > **CONTROL-R4 single operator window:** S1–S4 are internal specialist responsibilities, not ordinary child chat assignments. See [PROJECT_MASTER.md](../PROJECT_MASTER.md) and [docs/chat-operations.md](chat-operations.md). Child84/85/86 are roadmap Work IDs. **This operator change does not reorder any priorities**. Git/Production status in old dated notes is historical; live checks and approvals still govern.
 
 ## Current priority order
+
+The short table below is the current order in the common form (ai-operator-policy `policies/development/04-common-practice.md` §1). The long table under "Integrated execution queue" keeps each item's dependencies and history. When they disagree, re-check live state and fix both in the same PR. Status was checked on 2026-12-23 against GitHub (open Issues, merged PRs) and the Production migration history.
+
+| 位 | 項目 | 完成の条件 | 状態 | 出どころ |
+| --- | --- | --- | --- | --- |
+| 1 | R0-1 public-cache reliability (#137) | as in the long table | 完了 2026-11-15 (owner reorder line below) | owner 2026-11-15 |
+| 2 | R0-2 Auth/RLS/RPC hardening (#138) | as in the long table | 完了 2026-12-13 (#258; closing #138 is the owner's decision) | queue 2026-10-29 |
+| 3 | R18-GATE | (a) DB-enforced R18 boundary applied; (b) staleness decision for R18 | 進行中: (a) done (#259 merged, migration `20261213142637` in Production); (b) open | owner 2026-12-10 |
+| 4 | HIGH-1〜3 GI-P1〜P3 (#154) | as in the long table | 完了 2026-11-14 (#154 comments) | queue 2026-10-29 |
+| 5 | P5 rights-cleared content (#139, #140) | as in the long table | 進行中: works published in batches; #139 and #140 open | product sequence 2026-10-21 |
+| 6 | P6 scale and recovery (#141) | as in the long table | 進行中: part done; the rest moved after P10 | owner 2026-11-15 |
+| 7 | P7 Google sign-in (#142) | as in the long table | 進行中: code and DB done; owner's provider setup pending | owner 2026-11-15 |
+| 8 | P8 ads (#143) | as in the long table | 未着手 (deferred by the owner) | owner 2026-11-15 |
+| 9 | KD-now (KD-1 #195, KD-2) | as in the long table | 進行中: KD-2 done (#240, #244); #195 open | owner 2026-11-26 |
+| 10 | SCHED scheduled auto-publish | as in the long table | 進行中: #255 and #256 merged, migrations in Production; a Production run not yet checked | owner 2026-12-10 |
+| 11 | P9 user acquisition | as in the long table | 進行中 | product sequence 2026-10-21 |
+| 12 | KD-later (KD-3〜KD-13) | as in the long table | 進行中: see "KD — known defects" | owner 2026-11-26 |
+| 13 | P10 usage analytics | as in the long table | 未着手 | product sequence 2026-10-21 |
+| 14 | P6 remainder | as in the long table | 未着手 | owner 2026-11-15 |
+| 15 | P11 PDF export | concept first | 未着手 (do not start) | owner 2026-11-20 |
+
+The range the owner has currently handed over is in [docs/work-order.md](work-order.md).
 
 ## Integrated execution queue — 2026-10-29 (owner-requested single ranked view)
 

@@ -10,11 +10,13 @@ Check current roadmap objective and active checkpoint **before** adopting an iss
 
 ## 2. Operator roles, serial phases and permitted direct tools
 
-One ordinary ChatGPT window directly performs authorized investigation, code inspection, narrow implementation and GitHub/Vercel/Supabase work. S1 (Reader/Search), S2 (Auth/permissions), S3 (rights), S4 (reliability) are internal specialization checklists, not separate writers/reviewers.
+One writer session (now Claude Code; see "Claude Code mapping" below) directly performs authorized investigation, code inspection, narrow implementation and GitHub/Vercel/Supabase work. S1 (Reader/Search), S2 (Auth/permissions), S3 (rights), S4 (reliability) are internal specialization checklists, not separate writers/reviewers.
 
 **Always one authorized Issue/phase at a time.** Record active Work ID, scope, branch/base/HEAD, review requirement and STOP in Issue/PR. Draft PR/CI/Preview do not automatically initiate next Issue. Freeze current task before any incident preemption.
 
-Workflow: latest main → isolated branch → bounded implementation → actual tests/typecheck/lint/build (record what could not execute) → Draft PR → matching-head CI/Vercel Preview → relevant independent review when risk gate requires → user sees exact change/Preview and **explicitly approves merge** → re-check HEAD and merge → verified Production SHA/READY and HTTP/user smoke → checkpoint.
+Workflow: latest main → isolated branch → bounded implementation → `npm run verify` plus typecheck/lint/build as relevant (record what could not execute) → PR → matching-head CI/Vercel Preview → relevant independent review when risk gate requires → user sees exact change/Preview and **explicitly approves merge** → re-check HEAD and merge → verified Production SHA/READY and HTTP/user smoke → checkpoint.
+
+**PR state and body (common practice §4).** Open a PR as Draft only while it is not ready (work still in progress or checks not yet run); mark it Ready once the change is complete and `npm run verify` has passed on its head. Draft or Ready never replaces the merge approval. The PR body states: where the work comes from (Issue, roadmap item, owner button), what changed, the check command and its result with the commit SHA, the verification level (real environment / tests only / unverified), S3 findings left for later, and anything needing the owner's hands or decision. `.github/pull_request_template.md` holds these headings.
 
 No direct main commit in normal development, no automatic merge, no implicit user consent for Live DB/Auth/rights/ads/Cron, and no Production write from a docs-only PR. Source review ≠ CI pass ≠ Preview HTTP 200 ≠ real Owner/Reader/R18 E2E ≠ independent restore. No AI-generated invented test claims.
 

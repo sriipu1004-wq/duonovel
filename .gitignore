@@ -48,3 +48,6 @@ next-env.d.ts
 # Issue #139 narration move: local state (manifest / proofs)
 /.issue139-audio-state/
 /.issue139-audio-state-kotou/
+
+# generated copy of docs/work-order.md (npm run work-order:sync)
+.claude/work-order.local.md
