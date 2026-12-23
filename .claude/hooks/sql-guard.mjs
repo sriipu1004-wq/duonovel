@@ -1,38 +1,328 @@
-// Decides which tool calls may skip the approval prompt (owner decision 2026-11-07).
-// Conservative: anything not clearly safe returns null, and the normal prompt appears.
+// Decides which Supabase SQL / Vercel deploy calls may skip the approval prompt.
+//
+// Allowlist, not denylist: a query passes only when every part of it is understood
+// and known to be read-only AND to return no personal rows. Anything else returns
+// false / null, which means the normal approval prompt appears (it is not a block).
+//
+// - Catalog relations below may be read freely.
+// - Every other table may only be aggregated: count/sum, min/max of timestamps and
+//   counters, grouped by the low-cardinality columns in GROUP_COLUMNS.
 
-const READ_START = /^(select|with|explain|table|values)\b/;
-const WRITE_WORDS = /\b(insert|update|delete|merge|upsert|drop|alter|truncate|create|grant|revoke|comment|copy|call|do|execute|prepare|deallocate|vacuum|analyze|cluster|reindex|refresh|lock|listen|notify|unlisten|set|reset|discard|into|security|begin|commit|rollback|savepoint|import|load)\b/;
-const RISKY_FUNCS = /\b(pg_\w+|set_config|nextval|setval|currval|dblink\w*|lo_\w+|http\w*|query_to_xml\w*)\s*\(/;
+const OPEN_CATALOG = new Set([
+  'pg_attribute', 'pg_class', 'pg_constraint', 'pg_extension', 'pg_index', 'pg_indexes',
+  'pg_namespace', 'pg_policies', 'pg_policy', 'pg_proc', 'pg_tables',
+  'pg_trigger', 'pg_type', 'pg_views',
+]);
+const OPEN_INFORMATION_SCHEMA = new Set([
+  'columns', 'key_column_usage', 'role_table_grants', 'routines', 'table_constraints',
+  'tables', 'triggers', 'views',
+]);
+const AGGREGATE_ONLY_SCHEMAS = new Set(['public', 'libread_internal', 'libread_archive']);
 
-// True only for a single read-only statement (SELECT / WITH / EXPLAIN without ANALYZE).
+// Side-effect-free built-ins. User-defined functions are never allowed.
+const FUNCTIONS = new Set([
+  'abs', 'array_agg', 'avg', 'bool_and', 'bool_or', 'btrim', 'cardinality', 'ceil', 'coalesce',
+  'count', 'date_trunc', 'floor', 'format_type', 'greatest', 'least', 'left', 'length', 'lower',
+  'max', 'min', 'now', 'nullif', 'pg_get_constraintdef', 'pg_get_expr',
+  'pg_get_function_identity_arguments', 'pg_get_functiondef', 'pg_get_indexdef',
+  'pg_get_triggerdef', 'pg_get_viewdef', 'replace', 'right', 'round', 'split_part',
+  'string_agg', 'sum', 'to_char', 'upper',
+]);
+// Keywords that may be followed by "(" without being a function call.
+const PAREN_KEYWORDS = new Set([
+  'all', 'and', 'any', 'as', 'by', 'case', 'distinct', 'else', 'except', 'exists', 'filter',
+  'from', 'having', 'in', 'intersect', 'join', 'lateral', 'materialized', 'not', 'on', 'or',
+  'select', 'some', 'then', 'union', 'using', 'when', 'where',
+]);
+const TYPES = new Set([
+  'bigint', 'bool', 'boolean', 'date', 'int', 'int4', 'int8', 'integer', 'name', 'numeric',
+  'oid', 'regclass', 'regnamespace', 'regproc', 'regprocedure', 'regrole', 'regtype', 'text',
+  'timestamptz',
+]);
+const FORBIDDEN = new Set([
+  'alter', 'analyze', 'begin', 'call', 'cluster', 'comment', 'commit', 'copy', 'create',
+  'deallocate', 'delete', 'discard', 'do', 'drop', 'execute', 'for', 'grant', 'import', 'insert',
+  'into', 'listen', 'load', 'lock', 'merge', 'notify', 'operator', 'prepare', 'recursive',
+  'refresh', 'reindex', 'reset', 'revoke', 'rollback', 'savepoint', 'security', 'set', 'table',
+  'tablesample', 'truncate', 'uescape', 'unlisten', 'update', 'vacuum', 'values', 'window',
+]);
+// Clause keywords: must never appear as a label or column name, so that the
+// FROM / select-list tracking below cannot be misled.
+const CLAUSES = new Set([
+  'except', 'fetch', 'from', 'group', 'having', 'intersect', 'join', 'limit', 'offset', 'order',
+  'select', 'union', 'where', 'with',
+]);
+const LIST_END = new Set([
+  'except', 'fetch', 'from', 'group', 'having', 'intersect', 'limit', 'offset', 'order', 'union',
+  'where',
+]);
+
+const GROUP_COLUMNS = new Set([
+  'generation_status', 'is_published', 'is_r18', 'language', 'provider', 'source_language',
+  'status', 'target_language', 'visibility',
+]);
+const RANGE_COLUMN = /(_at|_count|^attempts)$/;
+const PERSONAL_NAME = /(address|birth|email|password|phone|secret|token)/;
+const UUID = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
+
+/** Splits SQL into tokens, or returns null when anything is outside the simple subset. */
+function tokenize(sql) {
+  const tokens = [];
+  const re = /([ \t\r\n]+)|([A-Za-z_][A-Za-z0-9_]*)|(\d+(?:\.\d+)?)|'((?:[^'\\]|'')*)'|(::|<=|>=|<>|!=|\|\||->>|->|!~\*|!~|~\*|[-+*/%<>=~(),.;[\]])/y;
+  let previousKind = null;
+  while (re.lastIndex < sql.length) {
+    const at = re.lastIndex;
+    // Comments, dollar quotes, quoted identifiers, backslashes and non-ASCII text
+    // outside a string are never needed here and can hide code: refuse them.
+    if (sql.startsWith('--', at) || sql.startsWith('/*', at)) return null;
+    const m = re.exec(sql);
+    if (!m) return null;
+    let kind = null;
+    if (m[2] !== undefined) {
+      if (previousKind === 'number') return null;
+      kind = 'word';
+      tokens.push({ kind, text: m[2].toLowerCase() });
+    } else if (m[3] !== undefined) {
+      kind = 'number';
+      tokens.push({ kind, text: m[3] });
+    } else if (m[4] !== undefined) {
+      // A prefix such as E'..' or U&'..', or adjacent strings, changes how it is read.
+      if (previousKind === 'word' || previousKind === 'string') return null;
+      kind = 'string';
+      tokens.push({ kind, text: m[4] });
+    } else if (m[5] !== undefined) {
+      kind = 'symbol';
+      tokens.push({ kind, text: m[5] });
+    }
+    previousKind = kind;
+  }
+  return tokens;
+}
+
+const isWord = (t, text) => t?.kind === 'word' && (text === undefined || t.text === text);
+const isSymbol = (t, text) => t?.kind === 'symbol' && t.text === text;
+
+/** Index of the ")" matching the "(" at `open`, or -1. */
+function closing(tokens, open) {
+  let depth = 0;
+  for (let i = open; i < tokens.length; i += 1) {
+    if (isSymbol(tokens[i], '(')) depth += 1;
+    else if (isSymbol(tokens[i], ')')) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Splits tokens[start, end) on commas that are not inside parentheses. */
+function splitItems(tokens, start, end) {
+  const items = [[]];
+  let depth = 0;
+  for (let i = start; i < end; i += 1) {
+    const t = tokens[i];
+    if (isSymbol(t, '(')) depth += 1;
+    if (isSymbol(t, ')')) depth -= 1;
+    if (depth === 0 && isSymbol(t, ',')) items.push([]);
+    else items[items.length - 1].push(t);
+  }
+  return items;
+}
+
+/** End of the clause that starts at `start`: next clause keyword or ")" at the same depth. */
+function clauseEnd(tokens, start) {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (isSymbol(t, '(')) depth += 1;
+    else if (isSymbol(t, ')')) {
+      if (depth === 0) return i;
+      depth -= 1;
+    } else if (depth === 0 && isWord(t) && LIST_END.has(t.text)) return i;
+  }
+  return tokens.length;
+}
+
+/** `[alias.]column`: returns [column, next index] or null. */
+function readColumn(item) {
+  if (!isWord(item[0])) return null;
+  if (isSymbol(item[1], '.')) return isWord(item[2]) ? [item[2].text, 3] : null;
+  return [item[0].text, 1];
+}
+
+/** True when a select item over a non-catalog table cannot return a row's own content. */
+function isAggregateItem(item) {
+  let next;
+  if (item[0]?.kind === 'number' || item[0]?.kind === 'string'
+    || ['null', 'true', 'false'].includes(item[0]?.text)) {
+    next = 1;
+  } else if (isWord(item[0]) && isSymbol(item[1], '(')) {
+    const end = closing(item, 1);
+    const name = item[0].text;
+    if (name === 'min' || name === 'max') {
+      const column = readColumn(item.slice(2, end));
+      if (!column || column[1] !== end - 2 || !RANGE_COLUMN.test(column[0])) return false;
+    } else if (name !== 'count' && name !== 'sum') {
+      return false;
+    }
+    next = end + 1;
+    if (isWord(item[next], 'filter') && isSymbol(item[next + 1], '(')) next = closing(item, next + 1) + 1;
+  } else {
+    const column = readColumn(item);
+    if (!column || !GROUP_COLUMNS.has(column[0])) return false;
+    next = column[1];
+  }
+  if (isSymbol(item[next], '::')) next += 2;
+  if (isWord(item[next], 'as')) return isWord(item[next + 1]) && next + 2 === item.length;
+  return next === item.length || (isWord(item[next]) && next + 1 === item.length);
+}
+
 export function isReadOnlySql(sql) {
   if (typeof sql !== 'string') return false;
-  const s = sql
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/--[^\n]*/g, ' ')
-    .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "''")
-    .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/"(?:[^"]|"")*"/g, 'ident')
-    .toLowerCase()
-    .trim()
-    .replace(/;\s*$/, '');
-  if (!s || s.includes(';')) return false;
-  if (!READ_START.test(s)) return false;
-  if (/^explain\b[^(]*\banalyze\b/.test(s) || /^explain\s*\([^)]*analy[sz]e/.test(s)) return false;
-  if (WRITE_WORDS.test(s) || RISKY_FUNCS.test(s)) return false;
+  const tokens = tokenize(sql);
+  if (!tokens) return false;
+  if (isSymbol(tokens[tokens.length - 1], ';')) tokens.pop();
+  if (isWord(tokens[0], 'explain')) tokens.shift();
+  if (!isWord(tokens[0], 'select') && !isWord(tokens[0], 'with')) return false;
+
+  // Pass 1: every token on its own.
+  // CTE name -> index of the ")" that ends it. Before that point the name still means the real table.
+  const cteEnds = new Map();
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const previous = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (t.kind === 'symbol') {
+      if (t.text === ';') return false;
+      if (t.text === '(') depth += 1;
+      if (t.text === ')' && (depth -= 1) < 0) return false;
+      if (t.text === '::' && !(isWord(next) && TYPES.has(next.text))) return false;
+      continue;
+    }
+    if (t.kind !== 'word') continue;
+    if (FORBIDDEN.has(t.text)) return false;
+    // A nested WITH has its own scope; only a leading one is tracked.
+    if (t.text === 'with' && i > 0) return false;
+    if (CLAUSES.has(t.text) && (isWord(previous, 'as') || isSymbol(previous, '.'))) return false;
+    if (t.text === 'select' && i > 0 && !isSymbol(previous, '(') && !isSymbol(previous, ')')
+      && !isWord(previous, 'all') && !isWord(previous, 'union') && !isWord(previous, 'intersect')
+      && !isWord(previous, 'except')) return false;
+    if (isSymbol(next, '(') && !PAREN_KEYWORDS.has(t.text)) {
+      if (!FUNCTIONS.has(t.text)) return false;
+      // A schema-qualified call is only a built-in when the schema is pg_catalog.
+      if (isSymbol(previous, '.') && !isWord(tokens[i - 2], 'pg_catalog')) return false;
+    }
+    // CTE: name as [not] [materialized] (
+    if (isWord(next, 'as') && (isWord(previous, 'with') || isSymbol(previous, ','))) {
+      let j = i + 2;
+      if (isWord(tokens[j], 'not')) j += 1;
+      if (isWord(tokens[j], 'materialized')) j += 1;
+      if (isSymbol(tokens[j], '(')) {
+        if (cteEnds.has(t.text)) return false;
+        cteEnds.set(t.text, closing(tokens, j));
+      }
+    }
+  }
+  if (depth !== 0) return false;
+
+  // Pass 2: every relation after FROM / JOIN / a comma in a FROM list.
+  let touchesData = false;
+  const inFrom = [false];
+  let expectRelation = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const top = inFrom.length - 1;
+    if (isSymbol(t, '(')) {
+      inFrom.push(expectRelation);
+      continue; // still expecting a relation: "from (a join b ...)" or a subquery
+    }
+    if (expectRelation) {
+      if (isWord(t, 'lateral') || isWord(t, 'only')) continue;
+      if (isWord(t, 'select') || isWord(t, 'with')) {
+        inFrom[top] = false;
+        expectRelation = false;
+        continue;
+      }
+      if (!isWord(t)) return false;
+      expectRelation = false;
+      let schema = null;
+      let name = t.text;
+      if (isSymbol(tokens[i + 1], '.')) {
+        if (!isWord(tokens[i + 2]) || isSymbol(tokens[i + 3], '.')) return false;
+        schema = name;
+        name = tokens[i + 2].text;
+        i += 2;
+      }
+      if (isSymbol(tokens[i + 1], '(')) return false; // set-returning function
+      if (schema === null && cteEnds.has(name) && i > cteEnds.get(name)) continue;
+      if ((schema === null || schema === 'pg_catalog') && OPEN_CATALOG.has(name)) continue;
+      if (schema === 'information_schema' && OPEN_INFORMATION_SCHEMA.has(name)) continue;
+      if (!AGGREGATE_ONLY_SCHEMAS.has(schema)) return false;
+      touchesData = true;
+      continue;
+    }
+    if (isSymbol(t, ')')) inFrom.pop();
+    else if (isWord(t, 'from')) {
+      inFrom[top] = true;
+      expectRelation = true;
+    } else if (isWord(t, 'join')) expectRelation = true;
+    else if (isSymbol(t, ',') && inFrom[top]) expectRelation = true;
+    else if (isWord(t) && LIST_END.has(t.text)) inFrom[top] = false;
+  }
+  if (expectRelation) return false;
+  if (!touchesData) return true;
+
+  // Pass 3: a query that touches application data may only return aggregates.
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (t.kind === 'word' && PERSONAL_NAME.test(t.text)) return false;
+    if (t.kind === 'string' && UUID.test(t.text)) return false;
+    if (isWord(t, 'select')) {
+      let start = i + 1;
+      if (isWord(tokens[start], 'all') || isWord(tokens[start], 'distinct')) start += 1;
+      if (!splitItems(tokens, start, clauseEnd(tokens, start)).every(isAggregateItem)) return false;
+    }
+    if (isWord(t, 'group')) {
+      if (!isWord(tokens[i + 1], 'by')) return false;
+      const items = splitItems(tokens, i + 2, clauseEnd(tokens, i + 2));
+      const allowed = items.every((item) => {
+        if (item.length === 1 && item[0].kind === 'number') return true;
+        const column = readColumn(item);
+        return column !== null && column[1] === item.length && GROUP_COLUMNS.has(column[0]);
+      });
+      if (!allowed) return false;
+    }
+  }
   return true;
 }
 
-// Deploying main from GitHub: main is already reviewed and merged; other refs still ask.
+const DEPLOY_KEYS = new Set([
+  'forceNew', 'gitSource', 'name', 'project', 'requestBody', 'skipAutoDetectionConfirmation',
+  'slug', 'target', 'teamId',
+]);
+const GIT_SOURCE_KEYS = new Set(['org', 'ref', 'repo', 'type']);
+const onlyKeys = (object, allowed) => Object.keys(object).every((key) => allowed.has(key));
+
+/** Production deploy of this repository's main, with no build, env or commit override. */
 export function isMainDeploy(input) {
-  const g = input?.requestBody?.gitSource ?? input?.gitSource;
-  return !!g && g.type === 'github' && g.repo === 'duonovel' && g.ref === 'main';
+  if (!input || typeof input !== 'object') return false;
+  const body = input.requestBody ?? input;
+  const g = body?.gitSource;
+  if (!g || typeof g !== 'object' || !onlyKeys(input, DEPLOY_KEYS)) return false;
+  if (body !== input && (typeof body !== 'object' || body.requestBody || input.gitSource
+    || input.name || input.project || input.target || !onlyKeys(body, DEPLOY_KEYS))) return false;
+  if (!onlyKeys(g, GIT_SOURCE_KEYS)) return false;
+  return g.type === 'github' && g.org === 'sriipu1004-wq' && g.repo === 'duonovel' && g.ref === 'main'
+    && body.name === 'nextjs' && (body.project === undefined || body.project === 'nextjs')
+    && body.target === 'production';
 }
 
+/** Returns a reason to skip the approval prompt, or null to let the prompt appear. */
 export function decide(event) {
-  const name = event?.tool_name ?? '';
-  const input = event?.tool_input ?? {};
+  const name = event?.tool_name;
+  const input = event?.tool_input;
+  if (typeof name !== 'string' || !input || typeof input !== 'object') return null;
   if (/__execute_sql$/.test(name) && isReadOnlySql(input.query)) return 'read-only SQL';
   if (/__create_deployment$/.test(name) && isMainDeploy(input)) return 'deploy of reviewed main';
   return null;
