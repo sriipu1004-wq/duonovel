@@ -60,7 +60,7 @@ async function savePublicDisplayName(userId: string, displayName: string) {
     }
   }
 
-  const upsertPayloads = [
+  const upsertPayloads: { id: string; display_name: string; updated_at?: string }[] = [
     {
       id: userId,
       display_name: displayName,
