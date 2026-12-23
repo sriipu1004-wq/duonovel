@@ -18,6 +18,11 @@ const allowed = [
   "with t as (select oid, relname from pg_class) select t.relname from t",
   "select policyname, roles::text from pg_policies where tablename = 'users'",
   "select relname from pg_class union all select proname from pg_proc",
+  "select count(*) from public.users where created_at >= '2026-12-01'::date and length(display_name) > 3",
+  "select max(u.created_at)::date, sum(retry_count) filter (where status = 'x')::int from public.users u",
+  "select count(*) from public.users where date_trunc('day', created_at at time zone 'Asia/Tokyo') = '2026-12-24'",
+  'select s.language, s.is_r18, count(*) from public.series as s group by s.language, 2 having count(*)::int > 1',
+  'with t as (select status, count(*) as n from public.episodes group by 1) select sum(n) from t',
 ];
 for (const sql of allowed) assert.equal(isReadOnlySql(sql), true, `should pass: ${sql}`);
 
@@ -53,6 +58,44 @@ const refused = [
   'with users as (select * from users) select * from users',
   'select * from users where exists (with users as (select 1) select 1 from users)',
   'with recursive t as (select 1) select * from t',
+  // an alias named like a permitted column: alone it means the whole row
+  'select visibility from public.users visibility group by 1',
+  'select provider::text from public.users as provider group by 1',
+  'select status from public.series a join public.episodes b using (id) as status group by 1',
+  'select status from (public.series a cross join public.episodes b) status group by 1',
+  'select status from (public.series a cross join public.episodes b) as status group by 1',
+  'select max(x_at) from public.users x_at', 'select status from public.status group by 1',
+  // a column alias list renames any column to a permitted one
+  'select status, language from public.users as lower(status, language) group by 1, 2',
+  'select status from public.users lower(status) group by 1',
+  'select status from public.users as filter(status) group by 1',
+  'select status from public.users filter(status) group by 1',
+  'select status from (public.series a cross join public.episodes b) filter(status) group by 1',
+  'select status from public.users as exists(status) group by 1',
+  'select status from public.users exists(status) group by 1',
+  'select status from public.users as materialized(status) group by 1',
+  'select max(x_at) from public.users as lower(x_at)', 'select status from public.users u(status) group by 1',
+  // a failing conversion prints the value in its error text
+  'select count(display_name::int) from public.users', 'select count(u::text::int) from public.users u',
+  'select count(*) from public.users where display_name::date is null',
+  'select count(*) from public.users where (display_name)::int = 1',
+  'select count(*) from public.users where lower(display_name)::int = 1',
+  "select count(*) from public.users u having string_agg(u::text, ',')::int = 1",
+  'select count(*) from public.users having min(display_name)::int = 1',
+  'select count(*) from public.users having max(display_name) is null',
+  'select count(*) from public.users where date_trunc(display_name, now()) is null',
+  'select count(*) from public.users where now() at time zone display_name is null',
+  'select count(*) from public.users where cast(display_name as int) = 1',
+  "select count(*) from public.users where to_char(now(), display_name) = ''",
+  // one value per row instead of an aggregate
+  'select language, is_r18 from public.series',
+  'select language from public.series union select count(*) from public.series group by 1',
+  // each of these is stopped by one check only
+  'select lower(display_name) from public.users', 'select 1; show all',
+  'select 1; select 2', 'select 1 as a, 2from', "select 'a'::json", 'select 1 as from',
+  'select count(*) from public.users group by id', 'select * from now()',
+  'with a as (select 1), a as (select 2) select * from a',
+  'select (with t as (select 1) select 1)',
 ];
 for (const sql of refused) assert.equal(isReadOnlySql(sql), false, `should ask: ${sql}`);
 
@@ -63,19 +106,25 @@ assert.equal(isMainDeploy({ teamId: 't', requestBody: deploy }), true);
 for (const input of [
   null, {}, { requestBody: null }, { ...deploy, target: undefined }, { ...deploy, name: 'other' },
   { ...deploy, project: 'other' }, { ...deploy, projectSettings: { buildCommand: 'x' } },
+  { requestBody: deploy, gitSource }, { requestBody: deploy, target: 'production' },
   { ...deploy, env: {} }, { ...deploy, deploymentId: 'd' }, { ...deploy, requestBody: deploy },
   ...[{ org: 'other' }, { org: undefined }, { repo: 'other' }, { ref: 'x' }, { sha: 'abc' }, { type: 'gitlab' }]
     .map((change) => ({ ...deploy, gitSource: { ...gitSource, ...change } })),
 ]) assert.equal(isMainDeploy(input), false, `should ask: ${JSON.stringify(input)}`);
 
 const sqlTool = 'mcp__supabase__execute_sql';
-assert.equal(decide({ tool_name: sqlTool, tool_input: { query: 'select 1' } }), 'read-only SQL');
-assert.equal(decide({ tool_name: 'mcp__supabase__apply_migration', tool_input: { query: 'select 1' } }), null);
+const project_id = 'nyxbnccuvmlzffgtdadi';
+assert.equal(decide({ tool_name: sqlTool, tool_input: { project_id, query: 'select 1' } }), 'read-only SQL');
+for (const tool_input of [
+  { query: 'select 1' }, { project_id: 'aaaaaaaaaaaaaaaaaaaa', query: 'select 1' },
+  { project_id, query: 'select 1', other: 1 }, { project_id: [project_id], query: 'select 1' },
+]) assert.equal(decide({ tool_name: sqlTool, tool_input }), null, `should ask: ${JSON.stringify(tool_input)}`);
+assert.equal(decide({ tool_name: 'mcp__supabase__apply_migration', tool_input: { project_id, query: 'select 1' } }), null);
 for (const event of [null, {}, { tool_name: sqlTool }, { tool_name: 1, tool_input: {} }]) assert.equal(decide(event), null);
 
 // The hook itself: prints "allow" or nothing, and never fails.
 const run = (input) => spawnSync(process.execPath, ['.claude/hooks/auto-approve.mjs'], { input, encoding: 'utf8' });
-const event = (query) => JSON.stringify({ tool_name: sqlTool, tool_input: { query } });
+const event = (query) => JSON.stringify({ tool_name: sqlTool, tool_input: { project_id, query } });
 assert.equal(JSON.parse(run(event('select 1')).stdout).hookSpecificOutput.permissionDecision, 'allow');
 for (const input of [event('select email from auth.users'), 'not json', '']) {
   const result = run(input);

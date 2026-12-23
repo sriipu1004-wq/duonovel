@@ -6,7 +6,8 @@
 //
 // - Catalog relations below may be read freely.
 // - Every other table may only be aggregated: count/sum, min/max of timestamps and
-//   counters, grouped by the low-cardinality columns in GROUP_COLUMNS.
+//   counters, grouped by the low-cardinality columns in GROUP_COLUMNS. Conversions and
+//   functions whose error text could print a row's value are refused there too.
 
 const OPEN_CATALOG = new Set([
   'pg_attribute', 'pg_class', 'pg_constraint', 'pg_extension', 'pg_index', 'pg_indexes',
@@ -62,6 +63,19 @@ const GROUP_COLUMNS = new Set([
   'status', 'target_language', 'visibility',
 ]);
 const RANGE_COLUMN = /(_at|_count|^attempts)$/;
+const isPlainColumn = (name) => GROUP_COLUMNS.has(name) || RANGE_COLUMN.test(name);
+
+// Stricter subset for a query that touches application data.
+const DATA_FUNCTIONS = new Set([
+  'abs', 'avg', 'btrim', 'coalesce', 'count', 'date_trunc', 'greatest', 'least', 'length', 'lower',
+  'max', 'min', 'now', 'nullif', 'sum', 'upper',
+]);
+const AGGREGATES = new Set(['avg', 'count', 'max', 'min', 'sum']);
+// Words after which an expression starts. After any other word a name would be an alias.
+const EXPRESSION_START = new Set([
+  'all', 'and', 'between', 'by', 'case', 'distinct', 'else', 'having', 'ilike', 'in', 'like', 'not',
+  'on', 'or', 'select', 'then', 'when', 'where',
+]);
 const PERSONAL_NAME = /(address|birth|email|password|phone|secret|token)/;
 const UUID = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
 
@@ -150,26 +164,89 @@ function readColumn(item) {
   return [item[0].text, 1];
 }
 
+/** Name of the aggregate whose call, including FILTER (...), ends at the ")" at `end`; else null. */
+function aggregateEndingAt(tokens, end) {
+  let depth = 0;
+  for (let i = end; i > 0; i -= 1) {
+    if (isSymbol(tokens[i], ')')) depth += 1;
+    else if (isSymbol(tokens[i], '(')) {
+      depth -= 1;
+      if (depth > 0) continue;
+      const name = tokens[i - 1];
+      if (isWord(name, 'filter') && isSymbol(tokens[i - 2], ')')) return aggregateEndingAt(tokens, i - 2);
+      return isWord(name) && AGGREGATES.has(name.text) ? name.text : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks one token of a query that touches application data. Closes two ways around the
+ * select-list check: an alias that takes the name of a permitted column (a table alias alone
+ * means the whole row), and a failing conversion that prints a row's value in its error text.
+ */
+function isSafeDataToken(tokens, i) {
+  const t = tokens[i];
+  const previous = tokens[i - 1];
+  const next = tokens[i + 1];
+  if (t.kind === 'string') return !UUID.test(t.text);
+  if (isSymbol(t, '::')) {
+    return previous?.kind === 'string' || (isSymbol(previous, ')') && aggregateEndingAt(tokens, i - 1) !== null);
+  }
+  if (t.kind !== 'word') return true;
+  if (PERSONAL_NAME.test(t.text) || t.text === 'materialized') return false;
+  if (t.text === 'zone' && next?.kind !== 'string') return false;
+
+  const called = isSymbol(next, '(');
+  if (called && t.text === 'filter') return isSymbol(previous, ')') && aggregateEndingAt(tokens, i - 1) !== null;
+  if (called && FUNCTIONS.has(t.text) && !DATA_FUNCTIONS.has(t.text)) return false;
+  if (isPlainColumn(t.text) || (called && (FUNCTIONS.has(t.text) || t.text === 'exists'))) {
+    const startsExpression = isWord(previous)
+      ? EXPRESSION_START.has(previous.text)
+      : previous?.kind === 'symbol' && previous.text !== ')' && previous.text !== ']';
+    if (!startsExpression) return false;
+  }
+  if (called && t.text === 'date_trunc') return tokens[i + 2]?.kind === 'string' && isSymbol(tokens[i + 3], ',');
+  if (called && (t.text === 'min' || t.text === 'max')) {
+    const end = closing(tokens, i + 1);
+    const column = readColumn(tokens.slice(i + 2, end));
+    return column !== null && column[1] === end - i - 2 && RANGE_COLUMN.test(column[0]);
+  }
+  return true;
+}
+
+/** True when the SELECT whose list starts at `start` has its own GROUP BY. */
+function hasGroupBy(tokens, start) {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (isSymbol(t, '(')) depth += 1;
+    else if (isSymbol(t, ')')) {
+      if (depth === 0) return false;
+      depth -= 1;
+    } else if (depth === 0 && isWord(t)) {
+      if (t.text === 'group') return true;
+      if (['union', 'intersect', 'except'].includes(t.text)) return false;
+    }
+  }
+  return false;
+}
+
 /** True when a select item over a non-catalog table cannot return a row's own content. */
-function isAggregateItem(item) {
+function isAggregateItem(item, grouped) {
   let next;
   if (item[0]?.kind === 'number' || item[0]?.kind === 'string'
     || ['null', 'true', 'false'].includes(item[0]?.text)) {
     next = 1;
   } else if (isWord(item[0]) && isSymbol(item[1], '(')) {
     const end = closing(item, 1);
-    const name = item[0].text;
-    if (name === 'min' || name === 'max') {
-      const column = readColumn(item.slice(2, end));
-      if (!column || column[1] !== end - 2 || !RANGE_COLUMN.test(column[0])) return false;
-    } else if (name !== 'count' && name !== 'sum') {
-      return false;
-    }
+    // The argument of min / max is checked in isSafeDataToken.
+    if (!['count', 'max', 'min', 'sum'].includes(item[0].text)) return false;
     next = end + 1;
     if (isWord(item[next], 'filter') && isSymbol(item[next + 1], '(')) next = closing(item, next + 1) + 1;
   } else {
     const column = readColumn(item);
-    if (!column || !GROUP_COLUMNS.has(column[0])) return false;
+    if (!grouped || !column || !GROUP_COLUMNS.has(column[0])) return false;
     next = column[1];
   }
   if (isSymbol(item[next], '::')) next += 2;
@@ -258,7 +335,7 @@ export function isReadOnlySql(sql) {
       if (schema === null && cteEnds.has(name) && i > cteEnds.get(name)) continue;
       if ((schema === null || schema === 'pg_catalog') && OPEN_CATALOG.has(name)) continue;
       if (schema === 'information_schema' && OPEN_INFORMATION_SCHEMA.has(name)) continue;
-      if (!AGGREGATE_ONLY_SCHEMAS.has(schema)) return false;
+      if (!AGGREGATE_ONLY_SCHEMAS.has(schema) || isPlainColumn(name)) return false;
       touchesData = true;
       continue;
     }
@@ -276,12 +353,13 @@ export function isReadOnlySql(sql) {
   // Pass 3: a query that touches application data may only return aggregates.
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i];
-    if (t.kind === 'word' && PERSONAL_NAME.test(t.text)) return false;
-    if (t.kind === 'string' && UUID.test(t.text)) return false;
+    if (!isSafeDataToken(tokens, i)) return false;
     if (isWord(t, 'select')) {
       let start = i + 1;
       if (isWord(tokens[start], 'all') || isWord(tokens[start], 'distinct')) start += 1;
-      if (!splitItems(tokens, start, clauseEnd(tokens, start)).every(isAggregateItem)) return false;
+      const grouped = hasGroupBy(tokens, start);
+      const items = splitItems(tokens, start, clauseEnd(tokens, start));
+      if (!items.every((item) => isAggregateItem(item, grouped))) return false;
     }
     if (isWord(t, 'group')) {
       if (!isWord(tokens[i + 1], 'by')) return false;
@@ -318,12 +396,17 @@ export function isMainDeploy(input) {
     && body.target === 'production';
 }
 
+// The table and column lists above describe this one Supabase project only.
+const PROJECT_ID = 'nyxbnccuvmlzffgtdadi';
+const SQL_KEYS = new Set(['project_id', 'query']);
+
 /** Returns a reason to skip the approval prompt, or null to let the prompt appear. */
 export function decide(event) {
   const name = event?.tool_name;
   const input = event?.tool_input;
   if (typeof name !== 'string' || !input || typeof input !== 'object') return null;
-  if (/__execute_sql$/.test(name) && isReadOnlySql(input.query)) return 'read-only SQL';
+  if (/__execute_sql$/.test(name) && input.project_id === PROJECT_ID && onlyKeys(input, SQL_KEYS)
+    && isReadOnlySql(input.query)) return 'read-only SQL';
   if (/__create_deployment$/.test(name) && isMainDeploy(input)) return 'deploy of reviewed main';
   return null;
 }
