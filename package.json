@@ -196,7 +196,8 @@
     "test:author-profile-lists": "node --import tsx scripts/test-author-profile-lists.tsx",
     "test:region-blocked-message": "node --import tsx scripts/test-region-blocked-message.ts",
     "test:bilingual-reader-height": "node --import tsx scripts/test-bilingual-reader-height.ts",
-    "test:scheduled-episode-auto-publish": "node scripts/test-scheduled-episode-auto-publish-contract.mjs"
+    "test:scheduled-episode-auto-publish": "node scripts/test-scheduled-episode-auto-publish-contract.mjs",
+    "test:sql-guard": "node scripts/test-sql-guard.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.9.0",

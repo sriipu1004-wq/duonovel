@@ -115,7 +115,7 @@ Stripe Taxは税額の計算・徴収を行うが、申告そのものは自動�
 - `LIBREAD_LEGAL_PHONE`: 利用者から確実に連絡を受けられる番号
 - `LIBREAD_LEGAL_SUPPORT_EMAIL`: 継続して確認する問い合わせ先
 
-海外へ一時滞在している間も、日本住所で郵便を受領でき、電話・メールへ対応できる体制を用意する。マイナンバー、カード画像、本人確認書類はサイトや環境変数へ保存しない。
+海外へ一時滞在する場合も、日本住所で郵便を受領でき、電話・メールへ対応できる体制を用意する。マイナンバー、カード画像、本人確認書類はサイトや環境変数へ保存しない。
 
 Restricted keyはPreview / Productionで別々に作り、Checkout Sessions、Customers、Prices、Subscriptions、Customer Portalで実際に使う最小権限だけを付与する。最初にTest modeで動作させ、Stripe Workbenchで403がないことを確認してからLive用を作る。VercelではSensitive扱いにし、値をGitHub、チャット、ログへ貼らない。
 
