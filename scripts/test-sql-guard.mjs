@@ -22,6 +22,10 @@ const allowed = [
   "select max(u.created_at)::date, sum(retry_count) filter (where status = 'x')::int from public.users u",
   "select count(*) from public.users where date_trunc('day', created_at at time zone 'Asia/Tokyo') = '2026-12-24'",
   'select s.language, s.is_r18, count(*) from public.series as s group by s.language, 2 having count(*)::int > 1',
+  'select a.status, count(*) as status from (public.series a left join public.episodes b on a.id = b.series_id) group by 1',
+  'select count(*) from public.series join public.episodes using (id), pg_class c where coalesce(episodes.status, language, null) is null',
+  'select count(*) from (select status from public.episodes group by 1) as t',
+  'with t as materialized (select oid from pg_class) select t.* from t order by 1',
   'with t as (select status, count(*) as n from public.episodes group by 1) select sum(n) from t',
 ];
 for (const sql of allowed) assert.equal(isReadOnlySql(sql), true, `should pass: ${sql}`);
@@ -75,6 +79,22 @@ const refused = [
   'select status from public.users exists(status) group by 1',
   'select status from public.users as materialized(status) group by 1',
   'select max(x_at) from public.users as lower(x_at)', 'select status from public.users u(status) group by 1',
+  'select status from public.users * status group by 1',
+  'select status, count(*) from public.users * lower(a, b, status) group by 1',
+  'select max(x_at) from public.users * lower(a, x_at)',
+  'select status from public.users by(a, b, status) group by 1',
+  'select status from public.users as by(a, b, status) group by 1',
+  'select max(x_at) from public.users by(a, x_at)',
+  'select status from (public.users a cross join public.series b) by(status) group by 1',
+  'select status from only (public.users) status group by 1',
+  'select status from pg_class c, public.users status group by 1',
+  // "(x).name" calls a function without the usual "name("
+  "select ('some_seq').nextval", "select ('app.settings.x').current_setting",
+  "select (array['app.x'])[1].current_setting", 'select (1).pg_sleep', "select ('x').some_public_rpc",
+  "select ('select to_tsvector(display_name) from public.users').ts_stat",
+  'select count(*) from public.users where (display_name).int4 = 1',
+  // keywords that are ordinary function names elsewhere
+  'select by(1)', 'select filter(1)', 'select materialized(1)',
   // a failing conversion prints the value in its error text
   'select count(display_name::int) from public.users', 'select count(u::text::int) from public.users u',
   'select count(*) from public.users where display_name::date is null',
@@ -87,6 +107,10 @@ const refused = [
   'select count(*) from public.users where now() at time zone display_name is null',
   'select count(*) from public.users where cast(display_name as int) = 1',
   "select count(*) from public.users where to_char(now(), display_name) = ''",
+  "select count(*) from public.users where date_trunc('day', now(), display_name) is null",
+  "select count(*) from public.users where date_trunc('x' || display_name, now()) is null",
+  "select count(*) from public.users where length('a', display_name) > 0",
+  'select max(created_at || display_name) from public.users',
   // one value per row instead of an aggregate
   'select language, is_r18 from public.series',
   'select language from public.series union select count(*) from public.series group by 1',

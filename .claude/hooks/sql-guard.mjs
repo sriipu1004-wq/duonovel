@@ -65,16 +65,18 @@ const GROUP_COLUMNS = new Set([
 const RANGE_COLUMN = /(_at|_count|^attempts)$/;
 const isPlainColumn = (name) => GROUP_COLUMNS.has(name) || RANGE_COLUMN.test(name);
 
-// Stricter subset for a query that touches application data.
-const DATA_FUNCTIONS = new Set([
-  'abs', 'avg', 'btrim', 'coalesce', 'count', 'date_trunc', 'greatest', 'least', 'length', 'lower',
-  'max', 'min', 'now', 'nullif', 'sum', 'upper',
+// Stricter subset for a query that touches application data: name -> most arguments allowed.
+// An extra argument can select an overload whose error text prints the value.
+const DATA_FUNCTIONS = new Map([
+  ['abs', 1], ['avg', 1], ['btrim', 2], ['coalesce', Infinity], ['count', 1], ['date_trunc', 2],
+  ['greatest', Infinity], ['least', Infinity], ['length', 1], ['lower', 1], ['max', 1], ['min', 1],
+  ['now', 0], ['nullif', 2], ['sum', 1], ['upper', 1],
 ]);
 const AGGREGATES = new Set(['avg', 'count', 'max', 'min', 'sum']);
-// Words after which an expression starts. After any other word a name would be an alias.
-const EXPRESSION_START = new Set([
-  'all', 'and', 'between', 'by', 'case', 'distinct', 'else', 'having', 'ilike', 'in', 'like', 'not',
-  'on', 'or', 'select', 'then', 'when', 'where',
+// The only words that may follow a relation and its alias. None of them can be an alias.
+const AFTER_RELATION = new Set([
+  'cross', 'except', 'fetch', 'full', 'group', 'having', 'inner', 'intersect', 'join', 'left',
+  'limit', 'natural', 'offset', 'on', 'order', 'right', 'union', 'using', 'where',
 ]);
 const PERSONAL_NAME = /(address|birth|email|password|phone|secret|token)/;
 const UUID = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
@@ -181,9 +183,26 @@ function aggregateEndingAt(tokens, end) {
 }
 
 /**
- * Checks one token of a query that touches application data. Closes two ways around the
- * select-list check: an alias that takes the name of a permitted column (a table alias alone
- * means the whole row), and a failing conversion that prints a row's value in its error text.
+ * Checks what follows a relation in FROM: nothing, or `[as] alias`, and then the next clause.
+ * Everything else is refused, above all `*` and a column alias list, which can give any column
+ * (or, as a bare alias, the whole row) the name of a permitted one.
+ */
+function isPlainRelationEnd(tokens, start) {
+  let i = start;
+  const hasAs = isWord(tokens[i], 'as');
+  if (hasAs) i += 1;
+  if (hasAs || (isWord(tokens[i]) && !AFTER_RELATION.has(tokens[i].text))) {
+    if (!isWord(tokens[i]) || isPlainColumn(tokens[i].text)) return false;
+    i += 1;
+  }
+  const next = tokens[i];
+  return next === undefined || isSymbol(next, ')') || isSymbol(next, ',')
+    || (isWord(next) && AFTER_RELATION.has(next.text));
+}
+
+/**
+ * Checks one token of a query that touches application data, above all for a failing
+ * conversion that would print a row's value in its error text.
  */
 function isSafeDataToken(tokens, i) {
   const t = tokens[i];
@@ -194,21 +213,16 @@ function isSafeDataToken(tokens, i) {
     return previous?.kind === 'string' || (isSymbol(previous, ')') && aggregateEndingAt(tokens, i - 1) !== null);
   }
   if (t.kind !== 'word') return true;
-  if (PERSONAL_NAME.test(t.text) || t.text === 'materialized') return false;
+  if (PERSONAL_NAME.test(t.text)) return false;
   if (t.text === 'zone' && next?.kind !== 'string') return false;
+  if (!isSymbol(next, '(') || !FUNCTIONS.has(t.text)) return true;
 
-  const called = isSymbol(next, '(');
-  if (called && t.text === 'filter') return isSymbol(previous, ')') && aggregateEndingAt(tokens, i - 1) !== null;
-  if (called && FUNCTIONS.has(t.text) && !DATA_FUNCTIONS.has(t.text)) return false;
-  if (isPlainColumn(t.text) || (called && (FUNCTIONS.has(t.text) || t.text === 'exists'))) {
-    const startsExpression = isWord(previous)
-      ? EXPRESSION_START.has(previous.text)
-      : previous?.kind === 'symbol' && previous.text !== ')' && previous.text !== ']';
-    if (!startsExpression) return false;
-  }
-  if (called && t.text === 'date_trunc') return tokens[i + 2]?.kind === 'string' && isSymbol(tokens[i + 3], ',');
-  if (called && (t.text === 'min' || t.text === 'max')) {
-    const end = closing(tokens, i + 1);
+  if (!DATA_FUNCTIONS.has(t.text)) return false;
+  const end = closing(tokens, i + 1);
+  const count = end === i + 2 ? 0 : splitItems(tokens, i + 2, end).length;
+  if (count > DATA_FUNCTIONS.get(t.text)) return false;
+  if (t.text === 'date_trunc') return tokens[i + 2]?.kind === 'string' && isSymbol(tokens[i + 3], ',');
+  if (t.text === 'min' || t.text === 'max') {
     const column = readColumn(tokens.slice(i + 2, end));
     return column !== null && column[1] === end - i - 2 && RANGE_COLUMN.test(column[0]);
   }
@@ -274,6 +288,8 @@ export function isReadOnlySql(sql) {
       if (t.text === ';') return false;
       if (t.text === '(') depth += 1;
       if (t.text === ')' && (depth -= 1) < 0) return false;
+      // `(x).name` calls the function `name` on x, whatever it is; only `word.word` and `word.*` pass.
+      if (t.text === '.' && !(isWord(previous) && (isWord(next) || isSymbol(next, '*')))) return false;
       if (t.text === '::' && !(isWord(next) && TYPES.has(next.text))) return false;
       continue;
     }
@@ -285,6 +301,10 @@ export function isReadOnlySql(sql) {
     if (t.text === 'select' && i > 0 && !isSymbol(previous, '(') && !isSymbol(previous, ')')
       && !isWord(previous, 'all') && !isWord(previous, 'union') && !isWord(previous, 'intersect')
       && !isWord(previous, 'except')) return false;
+    // These three are ordinary names elsewhere, so "(" after them could be a call.
+    if (t.text === 'by' && !isWord(previous, 'group') && !isWord(previous, 'order')) return false;
+    if (t.text === 'filter' && !isSymbol(previous, ')')) return false;
+    if (t.text === 'materialized' && !isWord(previous, 'as') && !isWord(previous, 'not')) return false;
     if (isSymbol(next, '(') && !PAREN_KEYWORDS.has(t.text)) {
       if (!FUNCTIONS.has(t.text)) return false;
       // A schema-qualified call is only a built-in when the schema is pg_catalog.
@@ -306,12 +326,14 @@ export function isReadOnlySql(sql) {
   // Pass 2: every relation after FROM / JOIN / a comma in a FROM list.
   let touchesData = false;
   const inFrom = [false];
+  const parens = []; // for each open "(": 'relation', 'using' or null
   let expectRelation = false;
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i];
     const top = inFrom.length - 1;
     if (isSymbol(t, '(')) {
       inFrom.push(expectRelation);
+      parens.push(expectRelation ? 'relation' : isWord(tokens[i - 1], 'using') ? 'using' : null);
       continue; // still expecting a relation: "from (a join b ...)" or a subquery
     }
     if (expectRelation) {
@@ -331,7 +353,7 @@ export function isReadOnlySql(sql) {
         name = tokens[i + 2].text;
         i += 2;
       }
-      if (isSymbol(tokens[i + 1], '(')) return false; // set-returning function
+      if (!isPlainRelationEnd(tokens, i + 1)) return false; // also stops a set-returning function
       if (schema === null && cteEnds.has(name) && i > cteEnds.get(name)) continue;
       if ((schema === null || schema === 'pg_catalog') && OPEN_CATALOG.has(name)) continue;
       if (schema === 'information_schema' && OPEN_INFORMATION_SCHEMA.has(name)) continue;
@@ -339,8 +361,12 @@ export function isReadOnlySql(sql) {
       touchesData = true;
       continue;
     }
-    if (isSymbol(t, ')')) inFrom.pop();
-    else if (isWord(t, 'from')) {
+    if (isSymbol(t, ')')) {
+      inFrom.pop();
+      const kind = parens.pop();
+      if (kind === 'relation' && !isPlainRelationEnd(tokens, i + 1)) return false;
+      if (kind === 'using' && isWord(tokens[i + 1], 'as')) return false; // names a row of the join columns
+    } else if (isWord(t, 'from')) {
       inFrom[top] = true;
       expectRelation = true;
     } else if (isWord(t, 'join')) expectRelation = true;
